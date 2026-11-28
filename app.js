@@ -1,6 +1,6 @@
 /* CLOUTS — loja online (sem dependências). */
 const CONFIG = {
-  whatsapp: '5531994810357',                 // (31) 99481-0357 — trocar quando o cliente tiver outro número
+  whatsapp: '5531992452756',                 // (31) 99245-2756, número comercial
   instagram: 'clouts.oficial',
   cidades: ['Contagem', 'Betim', 'Belo Horizonte'],
   freteGratisAcima: 300,                     // frete grátis (serviço dos Correios mais barato) em pedidos a partir de R$ 300 (subtotal das peças) em Contagem, Betim e BH. Mantenha igual a FRETE_GRATIS_ACIMA em api/_lib.js
