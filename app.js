@@ -49,7 +49,11 @@ function applyCatalog(docs) {
   MAIS_VENDIDOS.push(...list.filter(p => p.maisVendido).sort((a, b) => (a.rankMV ?? 999) - (b.rankMV ?? 999)).map(p => p.id));
   return true;
 }
-try { applyCatalog(JSON.parse(localStorage.getItem('clouts.catalogo'))); } catch {}
+/* Na primeira visita só existe o catálogo local (products.js, sem preços): enquanto o catálogo online não chega, a loja mostra "Carregando preço" em vez de R$ 0,00. */
+let precosOk = false;
+try { precosOk = applyCatalog(JSON.parse(localStorage.getItem('clouts.catalogo'))); } catch {}
+const temPreco = p => Number(p.preco) > 0;
+const semPrecoTxt = () => precosOk ? 'Consulte o preço' : 'Carregando preço…';
 const auth = () => window.CloutsAuth;
 const me = () => auth()?.user || null;
 const favKey = () => 'clouts.favs.' + (me()?.uid || 'visitante');
@@ -124,9 +128,11 @@ function restoTxt(exp) {
   const h = Math.ceil(ms / 3600000); if (h <= 24) return h <= 1 ? 'expira em menos de 1 hora' : `expira em ${h} horas`;
   const d = Math.ceil(ms / 86400000); return `expira em ${d} dias`;
 }
+/* Gasta o cupom de primeira compra: pedido pago ou pedido do WhatsApp em andamento. Pix/cartão aberto e não pago NÃO gasta. Mesma regra de api/_lib.js: mexa nos dois. */
+const gastaPrimeira = o => !['cancelado', 'recusado'].includes(o.status) && !(o.origem !== 'whatsapp' && o.status === 'aguardando');
 function calcPrimeira() {
   primeira = null; const u = me();
-  if (u && pedidosMeus && ligado('cupomPrimeira') && !pedidosMeus.some(o => !['cancelado', 'recusado'].includes(o.status))) {
+  if (u && pedidosMeus && ligado('cupomPrimeira') && !pedidosMeus.some(gastaPrimeira)) {
     const exp = (u.criadoEm || 0) + primDias() * 86400000;
     if (u.criadoEm && exp > Date.now()) primeira = { codigo: 'PRIMEIRA', percent: primPct(), usado: false, origem: 'primeira', expira: exp, criado: u.criadoEm };
   }
@@ -293,7 +299,9 @@ const CATS = () => [
 ];
 /* Preço com "De R$ X por R$ Y" quando a peça tem preço anterior maior que o atual. */
 const emPromo = p => Number(p.precoAntigo) > Number(p.preco) && Number(p.preco) > 0;
-const priceHTML = p => bfVale() && p.preco > 0
+const priceHTML = p => !temPreco(p)
+  ? `<div class="price sem">${semPrecoTxt()}</div>`
+  : bfVale()
   ? `<div class="price promo"><s>${brl(p.preco)}</s><b>${brl(precoBf(p))}</b><em>-${BF.pct}%</em></div>`
   : emPromo(p)
   ? `<div class="price promo"><s>${brl(p.precoAntigo)}</s><b>${brl(p.preco)}</b><em>-${Math.round((1 - p.preco / p.precoAntigo) * 100)}%</em></div>`
@@ -390,10 +398,14 @@ function viewTop() {
   <div class="grid" style="margin-top:16px">${topList().map((p, i) => cardHTML(p, i + 1)).join('')}</div>`;
 }
 
+/* Aba Promoções: peças com "de X por Y" do painel; na Black Friday, a loja toda está em promoção (as com preço reduzido vêm primeiro). */
 function viewPromo() {
-  const list = PRODUTOS.filter(p => emPromo(p) && !soldOut(p)).sort((a, b) => (1 - b.preco / b.precoAntigo) - (1 - a.preco / a.precoAntigo));
-  app.innerHTML = `<div class="page-h"><h1>Promoções</h1><p>${list.length ? 'Peças com preço reduzido, enquanto durar o estoque.' : 'Nenhuma promoção no momento.'}</p></div>
-  ${list.length ? `<div class="grid" style="margin-top:16px">${list.map(p => cardHTML(p)).join('')}</div>` : '<div class="empty">Volte em breve ou veja os <a href="#/mais-vendidos">mais vendidos</a>.</div>'}`;
+  const bf = bfVale(), corte = p => emPromo(p) ? 1 - p.preco / p.precoAntigo : 0;
+  const list = PRODUTOS.filter(p => temPreco(p) && (bf || emPromo(p)) && !soldOut(p)).sort((a, b) => corte(b) - corte(a));
+  const txt = !precosOk ? 'Carregando as promoções…' : !list.length ? 'Nenhuma promoção no momento.'
+    : bf ? `Black Friday: ${BF.pct}% OFF em toda a loja até domingo (${bfFimTxt()}). Soma com o cupom.` : 'Peças com preço reduzido, enquanto durar o estoque.';
+  app.innerHTML = `<div class="page-h"><h1>Promoções</h1><p>${txt}</p></div>
+  ${list.length ? `<div class="grid" style="margin-top:16px">${list.map(p => cardHTML(p)).join('')}</div>` : precosOk ? '<div class="empty">Volte em breve ou veja os <a href="#/mais-vendidos">mais vendidos</a>.</div>' : ''}`;
 }
 
 function viewSearch(term) {
@@ -482,6 +494,7 @@ function route() {
 }
 let pendingRefresh = false;
 function refreshCatalog() {
+  const esp = $('#sheet [data-carregando]'); if (esp && precosOk) openSheet(esp.dataset.carregando);   // peça aberta antes de os preços chegarem: redesenha
   if ($('#sheet').classList.contains('open')) { pendingRefresh = true; return; }
   pendingRefresh = false;
   cart = cart.filter(i => byId(i.id)); favs = favs.filter(byId); store.set('clouts.cart', cart); store.set(favKey(), favs);
@@ -539,7 +552,39 @@ $('#bCat').onclick = () => {
 $('#bPerfil').onclick = () => { location.hash = '#/perfil'; if (!me()) openLogin(); };
 
 /* ---------- Login com Google ---------- */
+/* Dentro do Instagram, Facebook ou TikTok o Google bloqueia o login: oferece abrir no Chrome/Safari levando o carrinho junto, ou comprar pelo WhatsApp. */
+const dentroApp = () => /FBAN|FBAV|FB_IAB|Instagram|musical_ly|BytedanceWebview|; wv\)/i.test(navigator.userAgent);
+function linkFora() {
+  const u = new URL(location.href); if (cart.length) u.searchParams.set('carrinho', cart.map(i => `${i.id}~${i.tam}~${i.q}`).join(','));
+  return u.href;
+}
+function abrirNoNavegador() {
+  const url = linkFora(), semProto = url.replace(/^https?:\/\//, ''), android = /Android/i.test(navigator.userAgent);
+  const abrir = android ? `intent://${semProto}#Intent;scheme=https;package=com.android.chrome;end` : `x-safari-https://${semProto}`;
+  const pedido = cart.map(i => { const p = byId(i.id); return `• ${p.nome}, cód. ${p.cod}, tam. ${i.tam}, ${i.q}x`; }).join(String.fromCharCode(10));
+  const s = showSheet(`<div class="login">
+    <img src="img/logo.png" alt="" class="login-logo">
+    <h2>Abra no ${android ? 'Chrome' : 'Safari'} para continuar</h2>
+    <p class="note">O Google não permite entrar por dentro deste aplicativo. No navegador você entra, usa seus cupons e finaliza a compra${cart.length ? ', com o carrinho junto' : ''}.</p>
+    <a class="btn btn-gold block" href="${esc(abrir)}">Abrir no navegador</a>
+    <button class="btn btn-line block" id="foraCopiar" type="button">Copiar o link</button>
+    <p class="note">Se o botão não abrir, toque nos três pontinhos no alto da tela e em <b>Abrir no navegador</b>.</p>
+    <a class="btn btn-dark block" href="${esc(waLink('Olá! Quero comprar pelo WhatsApp.' + (pedido ? String.fromCharCode(10) + pedido : '')))}" target="_blank" rel="noopener">${ICON.chat} Comprar pelo WhatsApp</a></div>`, 'one narrow');
+  $('#foraCopiar', s).onclick = async () => { try { await navigator.clipboard.writeText(url); toast('Link copiado'); } catch { prompt('Copie o link:', url); } };
+}
+/* Carrinho que veio no link (?carrinho=ID~TAM~QTD,...): entra quando o catálogo estiver carregado. */
+try { const c = new URLSearchParams(location.search).get('carrinho'); if (c) { store.set('clouts.trazer', c.slice(0, 1500)); const u = new URL(location.href); u.searchParams.delete('carrinho'); history.replaceState(null, '', u.pathname + u.search + u.hash); } } catch {}
+function trazerCarrinho() {
+  const c = store.get('clouts.trazer', null); if (!c || !precosOk) return;
+  for (const parte of String(c).split(',')) {
+    const [id, tam, q] = parte.split('~'), p = byId(id);
+    if (p && p.tam.map(String).includes(tam) && !cart.some(i => i.id === id && i.tam === tam)) cart.push({ id, tam, q: Math.max(1, Math.min(20, Math.floor(Number(q)) || 1)) });
+  }
+  try { localStorage.removeItem('clouts.trazer'); } catch {}
+  saveCart();
+}
 function openLogin(motivo, oferta) {
+  if (dentroApp()) return abrirNoNavegador();
   const s = showSheet(`<div class="login">
     <img src="img/logo.png" alt="" class="login-logo">
     <div class="brand-word on-light">CLOUTS</div>
@@ -587,8 +632,8 @@ function rebuildCupons() {
   maybeGrant();
   // Entrou por um link com código de amigo: aplica sozinho na primeira vez.
   try { const sv = localStorage.getItem('clouts.codigo'); if (sv && !temBemVindo() && me()) aplicarCodigo(sv).then(r => { if (r.ok) toast('Código de amigo aplicado! Você ganhou 10% OFF na primeira compra.'); else if (r.msg?.startsWith('Código não') || r.msg?.startsWith('Você não') || r.msg?.startsWith('Não foi possível usar')) localStorage.removeItem('clouts.codigo'); }); } catch {}
-  if (!cupomAtivo && primeira) { cupomAtivo = 'PRIMEIRA'; store.set('clouts.cupom', cupomAtivo); }
   if (cupomAtivo && !cupomObj()) { cupomAtivo = null; store.set('clouts.cupom', null); }
+  if (!cupomAtivo && primeira) { cupomAtivo = 'PRIMEIRA'; store.set('clouts.cupom', cupomAtivo); }
   if (routeKey === 'cupons') viewCupons(); if (routeKey === 'perfil') viewPerfil();
   if ($('#cartDrawer').classList.contains('open')) renderCart();
   if (cuponsRaw.length) hidePromo();
@@ -789,14 +834,14 @@ function openSheet(id) {
         ${p.premium ? '<span>Premium</span>' : ''}${p.diamond ? '<span>Diamond</span>' : ''}</div>
       ${cores.length > 1 ? `<div><div class="lbl">Cor: <b>${esc(p.cor || 'Escolha')}</b></div><div class="swatches">${cores.map(c => `<button class="swc ${c.id === p.id ? 'on' : ''}" data-c="${esc(c.id)}" aria-label="Cor ${esc(c.cor || c.cod)}" title="${esc(c.cor || c.cod)}"><img src="${esc(foto(c.img, 160))}" alt=""></button>`).join('')}</div></div>` : ''}
       <div><div class="lbl">Tamanho</div><div class="sizes">${sizesAll(p).map(t => `<button class="sz" data-t="${t}" ${p.tam.includes(t) && !p.esgotado ? '' : 'disabled'}>${t}</button>`).join('')}</div><p class="stk" id="stkMsg" aria-live="polite"></p>${soliciteHTML(p)}</div>
-      <div class="buy"><span class="buy-pr">${brl(precoBf(p))}</span>${soldOut(p) ? '<button class="btn btn-dark block" disabled>Esgotado</button>' : `<button class="btn btn-gold block" id="addBtn">${ICON.bag} Adicionar ao carrinho</button>`}</div>
+      <div class="buy"><span class="buy-pr">${temPreco(p) ? brl(precoBf(p)) : ''}</span>${soldOut(p) ? '<button class="btn btn-dark block" disabled>Esgotado</button>' : !temPreco(p) ? `<button class="btn btn-dark block" disabled ${precosOk ? '' : `data-carregando="${esc(p.id)}"`}>${semPrecoTxt()}</button>` : `<button class="btn btn-gold block" id="addBtn">${ICON.bag} Adicionar ao carrinho</button>`}</div>
       <button class="btn btn-line block" id="favSheet">${ICON.heart} <span>${favs.includes(p.id) ? 'Remover dos favoritos' : 'Favoritar'}</span></button>
       <button class="btn btn-line block" id="shareSheet" type="button">Compartilhar esta peça</button>
-      <div class="fr"><span>${ICON.truck || ''} <b>Entrega</b> em Contagem, Betim e Belo Horizonte</span><span>${ICON.chat || ''} Dúvida de tamanho? <a href="${waLink('Olá! Tenho uma dúvida de tamanho na peça ' + p.cod + ' (' + p.nome + ').')}" target="_blank" rel="noopener"><b>Chame no WhatsApp</b></a></span></div>
+      <div class="fr"><span>${ICON.truck || ''} <b>Entrega</b> no Brasil todo pelos Correios</span><span>${ICON.chat || ''} Dúvida de tamanho? <a href="${waLink('Olá! Tenho uma dúvida de tamanho na peça ' + p.cod + ' (' + p.nome + ').')}" target="_blank" rel="noopener"><b>Chame no WhatsApp</b></a></span></div>
       <div class="acc">
         ${p.descricao ? `<details open><summary>Descrição</summary><p class="pdesc">${esc(p.descricao)}</p></details>` : ''}
         <details><summary>Tamanho e ajuste</summary>${guiaHTML()}<p>Em dúvida entre dois tamanhos? Mande sua altura e medidas no WhatsApp que a gente indica o melhor para você.</p></details>
-        <details><summary>Entrega e pagamento</summary><p>Entregamos em Contagem, Betim e Belo Horizonte. Pagamento por Pix e cartão.</p></details>
+        <details><summary>Entrega e pagamento</summary><p>Entregamos no Brasil todo pelos Correios (PAC ou Sedex). Em Contagem, Betim e Belo Horizonte você também pode retirar ou chamar um motoboy. Pagamento por Pix e cartão.</p></details>
       </div>
     </div>`);
   // Galeria (até 10 fotos): a principal está na peça; as outras ficam em produtos/{id}/fotos e carregam ao abrir.
@@ -918,6 +963,7 @@ const maskCep = v => v.replace(/\D/g, '').slice(0, 8).replace(/(\d{5})(\d)/, '$1
 
 /* ---------- Carrinho ---------- */
 function addToCart(id, tam) {
+  if (!temPreco(byId(id) || {})) { toast(semPrecoTxt()); return false; }
   const it = cart.find(i => i.id === id && i.tam === tam), p0 = byId(id), mx = p0 ? estMax(p0, tam) : Infinity;
   if ((it ? it.q : 0) + 1 > mx) { toast(mx <= 1 ? 'Essa é a última unidade e já está no seu carrinho' : `Só temos ${unid(mx)} desse tamanho`); return false; }
   if (it) it.q++; else cart.push({ id, tam, q: 1 });
@@ -1013,7 +1059,7 @@ function cupomBox() {
   const card = (nome, pct, sub, on, btn) => `<div class="cp${on ? ' on' : ''}"><div><b>${nome} · ${pct}% OFF</b><small>${on ? 'Aplicado ✓ ' : ''}${sub}</small></div>${btn}</div>`;
   const bf = bfVale() ? card('Black Friday', BF.pct, `Em toda a loja, até domingo (${bfFimTxt()}). Soma com o seu cupom.`, true, '') : '';
   let cards = '', extra = '';
-  if (!me()) extra = `<button type="button" id="cupomLogin">Tem cupom? Entre para usar</button>`;
+  if (!me()) extra = ligado('cupomPrimeira') ? `<button type="button" id="cupomPrim">Entre com o Google e ganhe ${primPct()}% OFF na primeira compra</button>` : `<button type="button" id="cupomLogin">Tem cupom? Entre para usar</button>`;
   else {
     const dis = cupons.filter(x => !x.usado && cupomLigado(x));
     cards = dis.map(x => { const on = !!c && c.codigo === x.codigo; return card(esc(cupNome(x.codigo)), x.percent, x.expira ? restoTxt(x.expira) : 'Vale para todo o pedido, sem o frete.', on, on ? '<button type="button" id="cupomRm">Remover</button>' : `<button type="button" data-resgatar="${esc(x.codigo)}">Resgatar</button>`); }).join('');
@@ -1028,6 +1074,7 @@ function bindCupom() {
   const on = (id, f) => { const el = $(id); if (el) el.onclick = f; };
   on('#cupomRm', () => { cupomAtivo = null; campAtiva = null; store.set('clouts.cupom', null); store.set('clouts.camp', null); renderCart(); });
   on('#cupomLogin', () => openLogin('Entre com o Google para usar seus cupons.'));
+  on('#cupomPrim', () => openLogin('', true));
   on('#cupomShare', () => shareStore());
   $$('[data-resgatar]').forEach(el => el.onclick = () => { cupomAtivo = el.dataset.resgatar; campAtiva = null; store.set('clouts.cupom', cupomAtivo); store.set('clouts.camp', null); renderCart(); toast('Cupom resgatado'); });
   const cf = $('#campForm'); if (cf) cf.onsubmit = async e => {
@@ -1213,7 +1260,7 @@ const abrirPecaInicial = () => { if (pecaInicial && byId(pecaInicial)) { const i
 try {
   setHH(); bfBanner(); updateBadges(); renderCart(); route(); abrirPecaInicial();
   setTimeout(showPromo, 10000);
-  setTimeout(() => { barOk = true; renderPcBar(); if (!me() && auth()?.configured && ligado('cupomPrimeira') && !$('#sheet').classList.contains('open') && !$('#promo') && Date.now() - store.get('clouts.boasHide', 0) > 24 * 3600 * 1000) { store.set('clouts.boasHide', Date.now()); openLogin('', true); } }, 2600);
+  setTimeout(() => { barOk = true; renderPcBar(); if (!me() && !dentroApp() && auth()?.configured && ligado('cupomPrimeira') && !$('#sheet').classList.contains('open') && !$('#promo') && Date.now() - store.get('clouts.boasHide', 0) > 24 * 3600 * 1000) { store.set('clouts.boasHide', Date.now()); openLogin('', true); } }, 2600);
 } catch (e) { console.error(e); fatal(); }
 aplicarConfig(loja);
 hideSplash();
@@ -1223,12 +1270,15 @@ setTimeout(() => window.CloutsAuth?.start().then(voltaDoLogin), 300);
 idle(() => {
   if (window.CloutsDB) CloutsDB.avisos(onAvisos, () => {});
   if (window.CloutsDB) CloutsDB.config(aplicarConfig, () => {});
-  if (window.CloutsDB) CloutsDB.watch(docs => {
-    if (!applyCatalog(docs)) return;
-    try { localStorage.setItem('clouts.catalogo', JSON.stringify(docs)); } catch {}
-    refreshCatalog(); abrirPecaInicial();
-  }, e => console.warn('Catálogo online indisponível, usando o catálogo local.', e));
 });
+const ouvirCatalogo = () => window.CloutsDB?.watch(docs => {
+  if (!applyCatalog(docs)) return;
+  precosOk = true;
+  try { localStorage.setItem('clouts.catalogo', JSON.stringify(docs)); } catch {}
+  refreshCatalog(); trazerCarrinho(); abrirPecaInicial();
+}, e => { console.warn('Catálogo online indisponível, usando o catálogo local.', e); precosOk = true; refreshCatalog(); });
+trazerCarrinho();
+if (precosOk) idle(ouvirCatalogo); else ouvirCatalogo();   // primeira visita: busca os preços na hora
 addEventListener('offline', () => toast('Você está sem internet. Continue navegando; o carrinho fica salvo.'));
 addEventListener('online', () => toast('Conexão restabelecida.'));
 if ('serviceWorker' in navigator && location.protocol === 'https:') addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));

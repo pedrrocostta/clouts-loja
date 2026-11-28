@@ -96,7 +96,7 @@ h1,h2,h3{font-family:var(--serif);font-weight:600}
 .card-b{padding:9px 2px 0}
 .card-b .cod{font-size:11px;letter-spacing:.1em;color:var(--gold-d);font-weight:600}
 .card-b .nm{font-size:13.5px;font-weight:500;margin:2px 0 4px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.price{font-weight:700;font-size:16px}
+.price{font-weight:700;font-size:16px}.price.sem{font-weight:500;font-size:13px;color:var(--ink2)}
 .empty{text-align:center;padding:60px 10px;color:var(--ink2)}
 
 /* produto */
@@ -325,7 +325,7 @@ main{padding-top:0}
 .cupom{margin-bottom:10px}
 .cupom label{font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;display:block;margin-bottom:5px}
 .cupom select{width:100%;height:44px;border:1px dashed var(--gold-d);border-radius:10px;padding:0 12px;font:inherit;background:var(--cream)}
-.cupom>button{width:100%;height:42px;border:1px dashed var(--gold-d);border-radius:10px;background:var(--cream);font-size:13px;font-weight:600;color:var(--gold-d)}
+.cupom>button{width:100%;min-height:42px;padding:8px 10px;border:1px dashed var(--gold-d);border-radius:10px;background:var(--cream);font-size:13px;font-weight:600;color:var(--gold-d)}
 .cupom.on{display:flex;justify-content:space-between;align-items:center;background:var(--cream);border:1px solid var(--gold);border-radius:10px;padding:10px 12px;font-size:13px}
 .cupom.on button{font-size:12px;color:var(--red);text-decoration:underline}
 .tot.disc{color:#2f7d4f;font-weight:600}

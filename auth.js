@@ -201,7 +201,7 @@ Object.assign(CloutsDB, {
   async pedidos(uid, onList, onErr) {
     const { fs, db } = await this._fs();
     return fs.onSnapshot(fs.query(fs.collection(db, 'pedidos'), fs.where('uid', '==', uid)),
-      snap => onList(snap.docs.map(d => ({ id: d.id, status: d.data().status, cupom: d.data().cupom || null }))), e => onErr && onErr(e));
+      snap => onList(snap.docs.map(d => ({ id: d.id, status: d.data().status, origem: d.data().origem || null, cupom: d.data().cupom || null }))), e => onErr && onErr(e));
   },
   async usarCupom(uid, codigo) {
     const { fs, db } = await this._fs();
