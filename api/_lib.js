@@ -9,6 +9,8 @@ const admin = require('firebase-admin');
 const { cotarCorreios } = require('./_frete');
 
 const CIDADES = ['Contagem', 'Betim', 'Belo Horizonte'];
+/* Vizinhas: o frete usa o mesmo cálculo de balcão da região (o dos Correios é o local), mas SEM retirada, motoboy nem frete grátis. */
+const VIZINHAS = ['Ribeirão das Neves', 'Santa Luzia', 'Ibirité', 'Sabará', 'Vespasiano', 'Nova Lima'];
 // O frete vem dos Correios (api/_frete.js). A partir deste subtotal o serviço mais barato dos Correios é grátis, só em Contagem, Betim e Belo Horizonte.
 const FRETE_GRATIS_ACIMA = 300;   // igual a CONFIG.freteGratisAcima em app.js
 const DEGRAUS = [5, 10, 20];
@@ -71,7 +73,7 @@ async function calcular({ itens, cupom, bf, cep, tel, entrega }, uid) {
   const cidade = info.cidade;
   let frete = 0, prazo = null, entregaNome = tipo === 'retirada' ? 'Retirada com a loja' : 'Motoboy/Uber (combinar no WhatsApp)';
   if (tipo === 'pac' || tipo === 'sedex') {
-    const todas = await cotarCorreios(cep, qtd, info.local), op = todas.find(o => o.tipo === tipo);   // todas já vem da mais barata para a mais cara
+    const todas = await cotarCorreios(cep, qtd, info.regiao), op = todas.find(o => o.tipo === tipo);   // todas já vem da mais barata para a mais cara
     if (!op) throw erro(409, 'Esse serviço dos Correios não está disponível para o seu CEP. Escolha outro.');
     frete = op.valor; prazo = op.prazo; entregaNome = 'Correios ' + op.nome;
     if (info.local && FRETE_GRATIS_ACIMA != null && sub >= cents(FRETE_GRATIS_ACIMA) && op.tipo === todas[0].tipo) frete = 0;   // a partir de R$ 300 em Contagem, Betim e BH o serviço mais barato dos Correios (PAC ou, se não houver PAC, o Sedex) é grátis
@@ -136,7 +138,8 @@ async function infoCep(cep) {
   if (d?.erro || !d?.localidade || !/^[A-Z]{2}$/.test(d.uf || '')) throw erro(400, 'CEP não encontrado.');
   const propria = CIDADES.find(x => norm(x) === norm(d.localidade));
   const local = !!propria && d.uf === 'MG';
-  return { cidade: local ? propria : String(d.localidade).slice(0, 60), uf: d.uf, local, bairro: d.bairro || '', rua: d.logradouro || '' };
+  const regiao = local || (d.uf === 'MG' && VIZINHAS.some(x => norm(x) === norm(d.localidade)));   // regiao = preço de frete da Grande BH
+  return { cidade: local ? propria : String(d.localidade).slice(0, 60), uf: d.uf, local, regiao, bairro: d.bairro || '', rua: d.logradouro || '' };
 }
 
 function erro(status, msg) { const e = new Error(msg); e.status = status; return e; }

@@ -5,7 +5,7 @@ const ORIGEM = '32280620';   // CEP de onde os pedidos saem (Contagem)
 const PACOTE = { comp: 29, larg: 27.5, alt: 4.5, peso: 0.575 };
 /* O Melhor Envio só informa o preço com o desconto da conta dele; o preço de balcão dos Correios não vem na resposta. Para chegar perto do balcão, MULTIPLICAMOS por um fator que depende do serviço e da região.
  * Calibrado em 24/11/2026 com o calculador dos Correios (pacote de 575 g, faixa de 1 kg), origem 32280-620:
- *   Sedex Contagem→Contagem  ME 12,45 × balcão 27,60 = 2,217   (mesma região: Contagem, Betim e BH)
+ *   Sedex Contagem→Contagem  ME 12,45 × balcão 27,60 = 2,217   (mesma região: Contagem, Betim, BH e vizinhas listadas em VIZINHAS, api/_lib.js)
  *   Sedex →Rio               ME 31,27 × balcão 46,80 = 1,497
  *   Sedex →Curitiba          ME 43,77 × balcão 65,00 = 1,485   (Sedex fora da região ≈ 1,49)
  *   PAC   →Rio               ME 21,90 × balcão 30,50 = 1,393
