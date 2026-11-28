@@ -9,7 +9,15 @@ const SEMANA = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 const CANAIS = { 'Direct': 'Direto', 'Organic Search': 'Busca no Google', 'Paid Search': 'Anúncios na busca', 'Organic Social': 'Redes sociais', 'Paid Social': 'Anúncios em redes', 'Referral': 'Links de outros sites', 'Email': 'E-mail', 'Display': 'Display', 'Unassigned': 'Não identificado', 'Organic Video': 'Vídeos' };
 const APARELHOS = { mobile: 'Celular', desktop: 'Computador', tablet: 'Tablet', 'smart tv': 'TV' };
 
-const cache = {};   // por período, 2 minutos
+/* Por período. Fica fresco por 2 minutos e é guardado no aparelho: ao entrar, o painel mostra na hora os últimos números do dia e atualiza por trás. */
+const GUARDA = 'painel.ga';
+const hoje = () => new Date().toDateString();
+const cache = (() => { const c = {}; try { const g = JSON.parse(localStorage.getItem(GUARDA)); if (g?.dia === hoje()) for (const [p, v] of Object.entries(g.p)) c[p] = { ok: true, dados: v.dados, em: v.em, t: 0 }; } catch {} return c; })();   // de outro dia não vale: "hoje" mostraria ontem
+const guardar = () => { try { const p = {}; for (const [k, v] of Object.entries(cache)) if (v.ok) p[k] = { dados: v.dados, em: v.em }; localStorage.setItem(GUARDA, JSON.stringify({ dia: hoje(), p })); } catch {} };
+export const esquecerVisitas = () => { for (const k of Object.keys(cache)) delete cache[k]; try { localStorage.removeItem(GUARDA); } catch {} };
+const hora = t => new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+/* Aviso sob o título quando os números na tela são os guardados. */
+const avisar = (box, c) => { if (Date.now() - c.t < 120000) return; box.querySelector('.ga-head')?.insertAdjacentHTML('afterend', `<p class="dsh-note ga-velho">Números das ${hora(c.em)}. ${c.falhou ? 'Não foi possível atualizar agora.' : 'Atualizando…'}</p>`); };
 
 const delta = (a, b) => {
   if (b == null) return '';
@@ -92,10 +100,10 @@ export async function montarVisitas(box, periodo, pedidosPagos) {
   if (!box) return;
   alvo = { box, periodo, pagos: pedidosPagos };
   const c = cache[periodo];
-  if (c?.ok) { desenhar(box, c.dados, periodo, pedidosPagos, !c.visto); c.visto = true; }
+  if (c?.ok) { desenhar(box, c.dados, periodo, pedidosPagos, !c.visto); c.visto = true; avisar(box, c); }
   else if (!c) box.innerHTML = '<h3>Visitas do site</h3><p class="dsh-empty">Carregando as visitas…</p>';
   else box.innerHTML = guia(c.motivo, c.conta);
-  if ((c && Date.now() - c.t < 120000) || voo[periodo]) return;
+  if ((c && Date.now() - Math.max(c.t, c.falhou || 0) < 120000) || voo[periodo]) return;
   voo[periodo] = true;
   let dados;
   try {
@@ -104,10 +112,15 @@ export async function montarVisitas(box, periodo, pedidosPagos) {
     dados = await r.json().catch(() => ({ ok: false, motivo: 'erro' }));
   } catch { dados = { ok: false, motivo: 'erro' }; }
   finally { delete voo[periodo]; }
-  cache[periodo] = dados.ok ? { ok: true, dados, t: Date.now(), visto: !!c?.visto } : { ok: false, motivo: dados.motivo || 'erro', conta: dados.conta, t: Date.now() };
+  const antes = cache[periodo];
+  if (dados.ok) cache[periodo] = { ok: true, dados, t: Date.now(), em: Date.now(), visto: !!antes?.visto };
+  else if (antes?.ok && (dados.motivo || 'erro') === 'erro') antes.falhou = Date.now();   // falha passageira: mantém os números guardados na tela
+  else cache[periodo] = { ok: false, motivo: dados.motivo || 'erro', conta: dados.conta, t: Date.now() };
+  guardar();
+  const k = cache[periodo];
   if (alvo && alvo.periodo === periodo && document.body.contains(alvo.box)) {
-    if (dados.ok) { const k = cache[periodo]; desenhar(alvo.box, dados, periodo, alvo.pagos, !k.visto); k.visto = true; }
-    else alvo.box.innerHTML = guia(dados.motivo || 'erro', dados.conta);
+    if (k.ok) { desenhar(alvo.box, k.dados, periodo, alvo.pagos, !k.visto); k.visto = true; avisar(alvo.box, k); }
+    else alvo.box.innerHTML = guia(k.motivo, k.conta);
   }
 }
 

@@ -66,6 +66,8 @@ function contar(root) {
   });
 }
 
+/* Fração do preço de tabela que o cliente pagou nas peças (desconta cupom e Black Friday). */
+const pagoPor = o => o.subtotal > 0 ? Math.max(0, 1 - (o.desconto || 0) / o.subtotal) : 1;
 /* Métricas de um intervalo [ini, fim). */
 function metricas(orders, items, ini, fim) {
   const dentro = orders.filter(o => { const t = quando(o); return t >= ini && t < fim; });
@@ -74,7 +76,7 @@ function metricas(orders, items, ini, fim) {
   const pecas = pagos.reduce((s, o) => s + (o.itens || []).reduce((a, i) => a + (i.q || 0), 0), 0);
   const desc = pagos.reduce((s, o) => s + (o.desconto || 0), 0), fret = pagos.reduce((s, o) => s + (o.frete || 0), 0);
   let lucro = 0, comCusto = 0, semCusto = 0;
-  pagos.forEach(o => (o.itens || []).forEach(i => { const p = items.find(x => x.id === i.id); if (p && Number(p.custo) > 0) { lucro += ((i.preco || 0) - p.custo) * (i.q || 0); comCusto += i.q || 0; } else semCusto += i.q || 0; }));
+  pagos.forEach(o => (o.itens || []).forEach(i => { const p = items.find(x => x.id === i.id); if (p && Number(p.custo) > 0) { lucro += ((i.preco || 0) * pagoPor(o) - p.custo) * (i.q || 0); comCusto += i.q || 0; } else semCusto += i.q || 0; }));
   return { dentro, pagos, fat, n, pecas, desc, fret, ticket: n ? fat / n : 0, lucro, comCusto, semCusto };
 }
 
@@ -110,7 +112,7 @@ export function renderDashboard(box, orders, items, periodo = '30', setPeriodo, 
   const porCidade = soma(o => [[o.cidade || '—', o.total || 0]]);
   const porTam = soma(o => (o.itens || []).map(i => ['Tam. ' + i.tam, i.q || 0]));
   const secao = i => items.find(x => x.id === i.id)?.secao || (String(i.id).startsWith('m') ? 'masculino' : 'feminino');
-  const porSecao = soma(o => (o.itens || []).map(i => [secao(i) === 'masculino' ? 'Masculino' : 'Feminino', (i.q || 0) * (i.preco || 0)]));
+  const porSecao = soma(o => (o.itens || []).map(i => [secao(i) === 'masculino' ? 'Masculino' : 'Feminino', (i.q || 0) * (i.preco || 0) * pagoPor(o)]));
   const porDia = SEMANA.map(d => [d, 0]); pagos.forEach(o => { porDia[new Date(quando(o)).getDay()][1] += o.total || 0; });
   const faixas = [['Madrugada (0–6h)', 0, 6], ['Manhã (6–12h)', 6, 12], ['Tarde (12–18h)', 12, 18], ['Noite (18–24h)', 18, 24]].map(([k, a, b]) => [k, pagos.filter(o => { const h = new Date(quando(o)).getHours(); return h >= a && h < b; }).length]);
   const comCupom = pagos.filter(o => o.cupom), indicados = pagos.filter(o => o.ref), recus = inP.filter(o => o.status === 'recusado');
@@ -138,13 +140,13 @@ export function renderDashboard(box, orders, items, periodo = '30', setPeriodo, 
   <p class="dsh-range"><b>${intervalo}</b>${dias ? ` · comparado com ${dmLongo(t0 - dias * DIA)} a ${dmLongo(t0 - 1)}` : ''}</p>
   ${orders.length ? '' : `<div class="dsh-hero"><b>Ainda não há pedidos.</b><span>Cada pedido que um cliente logado enviar pelo WhatsApp aparece na aba Pedidos. Ao confirmar a venda, ela entra aqui: faturamento, peças vendidas, mais pedidas e muito mais.</span></div>`}
   <div class="kpis">
-    ${kpi('gold', 'Faturamento', fat, 'brl', `${n} ${n === 1 ? 'pedido pago' : 'pedidos pagos'}`, delta(fat, ant?.fat))}
+    ${kpi('gold', 'Faturamento', fat, 'brl', `${n} ${n === 1 ? 'pedido pago' : 'pedidos pagos'}${fret ? ` · inclui ${brl(fret)} de frete` : ''}`, delta(fat, ant?.fat))}
     ${kpi('', 'Ticket médio', ticket, 'brl', 'por pedido', delta(ticket, ant?.ticket))}
     ${kpi('', 'Peças vendidas', pecas, 'int', n ? (pecas / n).toFixed(1).replace('.', ',') + ' por pedido' : '—', delta(pecas, ant?.pecas))}
     ${kpi('', 'Clientes', clientes.size, 'int', `${recorrentes} ${recorrentes === 1 ? 'voltou' : 'voltaram'} a comprar`, delta(clientes.size, clientesAnt))}
     ${kpi('', 'Conversão', conv, 'pct', `${n} pagos de ${inP.length} pedidos`, delta(conv, convAnt))}
     ${kpi('', 'Descontos dados', desc, 'brl', `frete cobrado: ${brl(fret)}`, delta(desc, ant?.desc, true))}
-    ${comCusto ? kpi('', 'Lucro estimado', lucro, 'brl', `${Math.round(lucro / Math.max(1, fat) * 100)}% do faturamento${semCusto ? ` · ${semCusto} un. sem custo` : ''}`, delta(lucro, ant?.lucro)) : kpi('', 'Lucro estimado', 0, 'brl', 'cadastre o custo na aba Preços')}
+    ${comCusto ? kpi('', 'Lucro estimado', lucro, 'brl', `já com os descontos · ${Math.round(lucro / Math.max(1, fat - fret) * 100)}% das vendas sem frete${semCusto ? ` · ${semCusto} un. sem custo` : ''}`, delta(lucro, ant?.lucro)) : kpi('', 'Lucro estimado', 0, 'brl', 'cadastre o custo na aba Preços')}
   </div>
 
   <section class="dsh-card ga-card" id="gaBox"></section>

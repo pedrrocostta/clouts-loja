@@ -1,6 +1,6 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, onAuthStateChanged, GoogleAuthProvider, signInWithPopup, signInWithRedirect, signOut, setPersistence, browserSessionPersistence, browserLocalPersistence } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import { getFirestore, collection, onSnapshot, doc, setDoc, updateDoc, deleteDoc, writeBatch, addDoc, serverTimestamp, query, orderBy, limit, Timestamp, getDocs, arrayUnion, arrayRemove } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import { getFirestore, collection, onSnapshot, doc, setDoc, updateDoc, deleteDoc, writeBatch, addDoc, serverTimestamp, query, orderBy, limit, Timestamp, getDocs, arrayUnion, arrayRemove, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, terminate, clearIndexedDbPersistence } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
 // Login do Google pelo próprio domínio da loja (o navegador do celular às vezes isola o armazenamento do endereço do Firebase e dá o erro "missing initial state").
 // Só liga com ?authproxy=1 (teste) ou quando AUTH_PROXY_PADRAO for true. Exige o endereço /__/auth/handler liberado no cliente OAuth do Google.
@@ -18,7 +18,11 @@ import { ouvirPedidos, renderDashboard, renderPedidos } from './dashboard.js';
 import { ouvirConfig, ouvirCampanhas, renderCupons, renderSite } from './config.js';
 import { renderPrecos, novoEstadoPrecos } from './precos.js';
 import { ouvirSolicitacoes, renderSolicitacoes, totalAbertas } from './solicitacoes.js';
-const auth = getAuth(app), db = getFirestore(app), col = collection(db, 'produtos');
+import { esquecerVisitas } from './analytics.js';
+/* Só com "manter conectado neste aparelho": guarda uma cópia do banco no aparelho, para o painel abrir na hora e baixar só o que mudou. Sem a opção, nada fica salvo. */
+const guardaDados = (() => { try { return localStorage.getItem('painel.manter') === '1'; } catch { return false; } })();
+const auth = getAuth(app), db = guardaDados ? initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) }) : getFirestore(app), col = collection(db, 'produtos');
+if (!guardaDados) { await clearIndexedDbPersistence(db).catch(() => {}); }   // desmarcou a opção: apaga a cópia antiga
 
 /* ---------- Segurança ---------- */
 // A regra que realmente protege os dados fica no Firestore (firestore.rules). Estas travas são camadas extras.
@@ -89,7 +93,10 @@ function viewLogin(aviso) {
     }
   };
 }
-$('#outBtn').onclick = () => signOut(auth);
+$('#outBtn').onclick = async () => {   // sair apaga do aparelho o que o painel guardou
+  esquecerVisitas(); await signOut(auth);
+  if (guardaDados) { try { await terminate(db); await clearIndexedDbPersistence(db); } catch {} location.reload(); }
+};
 onAuthStateChanged(auth, async u => {
   if (!u) { clearTimeout(idleT); return viewLogin(); }
   if (!(await ehAdminEmail(u.email)) || !u.emailVerified) { signOut(auth); return viewLogin('Esta conta não tem acesso ao painel.'); }
@@ -101,7 +108,10 @@ onAuthStateChanged(auth, async u => {
   unsubSol?.(); unsubSol = ouvirSolicitacoes(db, l => { solic = l; const n = totalAbertas(l), e = $('#solN'); if (e) { e.textContent = n; e.hidden = !n; } if (abaAtual === 'solic') drawSolic(); if (abaAtual === 'dash') drawDash(); }, () => {});
   unsubCfg?.(); unsubCfg = ouvirConfig(db, c => { cfg = c; if (abaAtual === 'cupons') drawCupons(); if (abaAtual === 'site') drawSite(); }, () => {});
   unsubCamp?.(); unsubCamp = ouvirCampanhas(db, l => { camps = l; if (abaAtual === 'cupons') drawCupons(); }, () => {});
-  unsub?.(); unsub = onSnapshot(col, snap => { items = snap.docs.map(d => ({ id: d.id, ...d.data() })); renderList(); if (abaAtual === 'dash') drawDash(); if (abaAtual === 'precos') drawPrecos(); },
+  let recebeu = false;
+  unsub?.(); unsub = onSnapshot(col, { includeMetadataChanges: true }, snap => {
+    if ((snap.metadata.fromCache && navigator.onLine) || (recebeu && !snap.docChanges().length)) return;   // peças (preço e estoque): só vale a versão do servidor, para não editar em cima de cópia antiga
+    recebeu = true; items = snap.docs.map(d => ({ id: d.id, ...d.data() })); renderList(); if (abaAtual === 'dash') drawDash(); if (abaAtual === 'precos') drawPrecos(); },
     e => toast(e.code === 'permission-denied' ? 'Sem permissão para ler o catálogo.' : 'Falha ao carregar o catálogo.', true));
 });
 
