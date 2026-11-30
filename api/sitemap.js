@@ -15,7 +15,7 @@ module.exports = async (req, res) => {
   try {
     const snap = await db().collection('produtos').get();
     const urls = [`${base}/`, `${base}/trocas.html`, `${base}/privacidade.html`, `${base}/termos.html`];
-    snap.docs.forEach(d => { if (d.data().visivel !== false && /^[\w.-]{1,80}$/.test(d.id)) urls.push(`${base}/p/${encodeURIComponent(d.id)}`); });
+    snap.docs.forEach(d => { if (d.data().visivel !== false && !/^teste/i.test(String(d.data().cod || '')) && /^[\w.-]{1,80}$/.test(d.id)) urls.push(`${base}/p/${encodeURIComponent(d.id)}`); });
     res.setHeader('Content-Type', 'application/xml; charset=utf-8'); res.setHeader('Cache-Control', 'public, s-maxage=3600, stale-while-revalidate=86400');
     res.status(200).send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map(u => `<url><loc>${xml(u)}</loc></url>`).join('\n')}\n</urlset>\n`);
   } catch (e) { console.error('sitemap:', e.message); res.status(500).end(); }

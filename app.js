@@ -15,7 +15,9 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const brl = v => (Number(v) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const byId = id => PRODUTOS.find(p => p.id === id);
+/* Peças de teste (código começando com TESTE): não entram em nenhuma lista da loja; só aparecem na busca pelo código exato. Servem para testar o pagamento. */
+const SECRETAS = [], ehSecreta = d => /^teste/i.test(String(d.cod || '').trim());
+const byId = id => PRODUTOS.find(p => p.id === id) || SECRETAS.find(p => p.id === id);
 const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 /* Fotos hospedadas no Cloudinary: pede uma versão menor e em formato leve (WebP/AVIF) conforme o uso. Outras fotos passam direto. */
 const foto = (u, w) => (typeof u === 'string' && /^https:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\/v?\d/.test(u)) ? u.replace('/image/upload/', `/image/upload/f_auto,q_auto,w_${w}/`) : u;
@@ -44,9 +46,9 @@ function applyCatalog(docs) {
   const list = docs.filter(d => d.visivel !== false && d.cod && d.img)
     .map(d => ({ tam: [], preco: 0, extras: [], modelo: '', nome: d.cod, ...d }))
     .sort((a, b) => (a.ordem ?? 0) - (b.ordem ?? 0) || String(a.cod).localeCompare(String(b.cod)));
-  PRODUTOS.length = 0; PRODUTOS.push(...list);
+  PRODUTOS.length = 0; PRODUTOS.push(...list.filter(p => !ehSecreta(p))); SECRETAS.length = 0; SECRETAS.push(...list.filter(ehSecreta));
   MAIS_VENDIDOS.length = 0;
-  MAIS_VENDIDOS.push(...list.filter(p => p.maisVendido).sort((a, b) => (a.rankMV ?? 999) - (b.rankMV ?? 999)).map(p => p.id));
+  MAIS_VENDIDOS.push(...list.filter(p => p.maisVendido && !ehSecreta(p)).sort((a, b) => (a.rankMV ?? 999) - (b.rankMV ?? 999)).map(p => p.id));
   return true;
 }
 /* Na primeira visita só existe o catálogo local (products.js, sem preços): enquanto o catálogo online não chega, a loja mostra "Carregando preço" em vez de R$ 0,00. */
@@ -410,7 +412,7 @@ function viewPromo() {
 
 function viewSearch(term) {
   const t = norm(term);
-  const list = PRODUTOS.filter(p => norm([p.cod, p.ref || '', p.nome, p.modelo, p.secao, p.cor || ''].join(' ')).includes(t));
+  const list = [...SECRETAS.filter(p => norm(String(p.cod).trim()) === t), ...PRODUTOS.filter(p => norm([p.cod, p.ref || '', p.nome, p.modelo, p.secao, p.cor || ''].join(' ')).includes(t))];
   app.innerHTML = `<div class="page-h"><h1>Busca</h1><p>${list.length} resultado(s) para “${esc(term)}”</p></div>
   ${list.length ? `<div class="grid" style="margin-top:16px">${list.map(p => cardHTML(p)).join('')}</div>` : '<div class="empty">Nada encontrado. Tente o código da peça ou “wide leg”, “cigarrete”, “slim”.</div>'}`;
 }
