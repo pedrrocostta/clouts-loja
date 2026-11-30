@@ -583,6 +583,21 @@ function trazerCarrinho() {
   try { localStorage.removeItem('clouts.trazer'); } catch {}
   saveCart();
 }
+/* Boas-vindas da Black Friday: mostra a oferta na chegada (também dentro do Instagram/Facebook), sem pedir login para ver as peças.
+ * Só aparece enquanto bfVale(): quando a Black Friday acaba, some sozinha e volta o aviso normal da primeira compra. */
+function ofertaBf() {
+  const prim = ligado('cupomPrimeira') ? primPct() : 0;
+  const s = showSheet(`<div class="login oferta">
+    <img src="img/logo.png" alt="" class="login-logo">
+    <p class="of-tag">Black Friday CLOUTS · oferta por tempo limitado</p>
+    <h2>${prim ? `Até ${BF.pct + prim}% OFF na primeira compra` : `${BF.pct}% OFF em toda a loja`}</h2>
+    <ul><li><b>${BF.pct}% OFF</b> em toda a loja, já aplicado nos preços</li>${prim ? `<li><b>+ ${prim}% OFF</b> na primeira compra, entrando com o Google</li>` : ''}${CONFIG.freteGratisAcima != null ? `<li><b>Frete grátis</b> acima de ${brl(CONFIG.freteGratisAcima)} em Contagem, Betim e BH</li>` : ''}</ul>
+    <p class="of-fim">Só até domingo, <b>${bfFimTxt()}</b>. Depois os preços voltam ao normal.</p>
+    <button class="btn btn-gold block" id="ofVer" type="button">Ver as peças</button>
+    ${prim ? `<button class="btn btn-line block" id="ofLogin" type="button">Quero meus ${prim}%</button>` : ''}</div>`, 'one narrow');
+  $('#ofVer', s).onclick = () => { closeSheet(); if (location.hash !== '#/promocoes') location.hash = '#/promocoes'; };
+  if (prim) $('#ofLogin', s).onclick = () => openLogin('', true);
+}
 function openLogin(motivo, oferta) {
   if (dentroApp()) return abrirNoNavegador();
   const s = showSheet(`<div class="login">
@@ -1285,7 +1300,7 @@ const abrirPecaInicial = () => { if (pecaInicial && byId(pecaInicial)) { const i
 try {
   setHH(); bfBanner(); updateBadges(); renderCart(); route(); abrirPecaInicial();
   setTimeout(showPromo, 10000);
-  setTimeout(() => { barOk = true; renderPcBar(); if (!me() && !dentroApp() && auth()?.configured && ligado('cupomPrimeira') && !$('#sheet').classList.contains('open') && !$('#promo') && Date.now() - store.get('clouts.boasHide', 0) > 24 * 3600 * 1000) { store.set('clouts.boasHide', Date.now()); openLogin('', true); } }, 2600);
+  setTimeout(() => { barOk = true; renderPcBar(); if (bfVale()) { if (!me() && !$('#sheet').classList.contains('open') && !$('#cartDrawer').classList.contains('open') && !$('#promo') && Date.now() - store.get('clouts.ofertaHide', 0) > 24 * 3600 * 1000) { store.set('clouts.ofertaHide', Date.now()); ofertaBf(); } } else if (!me() && !dentroApp() && auth()?.configured && ligado('cupomPrimeira') && !$('#sheet').classList.contains('open') && !$('#promo') && Date.now() - store.get('clouts.boasHide', 0) > 24 * 3600 * 1000) { store.set('clouts.boasHide', Date.now()); openLogin('', true); } }, 2600);
 } catch (e) { console.error(e); fatal(); }
 aplicarConfig(loja);
 hideSplash();

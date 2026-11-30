@@ -634,3 +634,8 @@ html,body{overflow-x:clip}
 .btn svg{width:18px;height:18px;flex:none}
 #waDireto{margin-top:8px;font-size:12px;letter-spacing:.03em;padding:0 12px;text-align:center}
 .falta{text-align:center;margin:0}.falta:empty{display:none}
+.oferta .of-tag{margin:0;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--gold-d)}
+.oferta ul{list-style:none;margin:0;padding:0;width:100%;display:grid;gap:8px;text-align:left;font-size:14px}
+.oferta li{background:var(--cream);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.oferta .of-fim{margin:0;font-size:13px;color:var(--ink2)}
+.login.oferta{padding:22px 20px calc(18px + env(safe-area-inset-bottom));gap:10px}.oferta .login-logo{width:auto;height:52px}.oferta h2{font-size:24px;line-height:1.15;margin:0}.oferta li{padding:8px 12px;line-height:1.35}
