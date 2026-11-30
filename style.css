@@ -135,6 +135,9 @@ h1,h2,h3{font-family:var(--serif);font-weight:600}
 .scrim.on{opacity:1;pointer-events:auto}
 .drawer-r,.drawer-l{position:fixed;top:0;bottom:0;z-index:80;background:var(--paper);display:flex;flex-direction:column;transition:transform .35s cubic-bezier(.3,.9,.3,1)}
 .drawer-r{right:0;width:min(440px,100%);transform:translateX(102%)}
+/* Carrinho: rola inteiro. Antes só a lista rolava e, no celular, os botões de finalizar ficavam fora da tela. */
+.drawer-r{overflow-y:auto;overscroll-behavior:contain}.drawer-r .drawer-head{position:sticky;top:0;z-index:2;background:var(--paper);flex:none}
+.drawer-r .drawer-body{flex:1 0 auto;overflow:visible}.drawer-r .drawer-foot{flex:none}
 .drawer-l{left:0;width:min(300px,86%);transform:translateX(-102%);background:var(--dark);color:var(--cream)}
 .drawer-r.open,.drawer-l.open{transform:none}
 .drawer-head{display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid var(--line)}
@@ -627,3 +630,7 @@ html,body{overflow-x:clip}
   .bn-bf .bt{padding:6px 14px;font-size:12px}
   .bn-lado .hero-dots{bottom:6px}
 }
+
+.btn svg{width:18px;height:18px;flex:none}
+#waDireto{margin-top:8px;font-size:12px;letter-spacing:.03em;padding:0 12px;text-align:center}
+.falta{text-align:center;margin:0}.falta:empty{display:none}

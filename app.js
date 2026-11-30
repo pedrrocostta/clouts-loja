@@ -835,9 +835,10 @@ function openSheet(id) {
       ${cores.length > 1 ? `<div><div class="lbl">Cor: <b>${esc(p.cor || 'Escolha')}</b></div><div class="swatches">${cores.map(c => `<button class="swc ${c.id === p.id ? 'on' : ''}" data-c="${esc(c.id)}" aria-label="Cor ${esc(c.cor || c.cod)}" title="${esc(c.cor || c.cod)}"><img src="${esc(foto(c.img, 160))}" alt=""></button>`).join('')}</div></div>` : ''}
       <div><div class="lbl">Tamanho</div><div class="sizes">${sizesAll(p).map(t => `<button class="sz" data-t="${t}" ${p.tam.includes(t) && !p.esgotado ? '' : 'disabled'}>${t}</button>`).join('')}</div><p class="stk" id="stkMsg" aria-live="polite"></p>${soliciteHTML(p)}</div>
       <div class="buy"><span class="buy-pr">${temPreco(p) ? brl(precoBf(p)) : ''}</span>${soldOut(p) ? '<button class="btn btn-dark block" disabled>Esgotado</button>' : !temPreco(p) ? `<button class="btn btn-dark block" disabled ${precosOk ? '' : `data-carregando="${esc(p.id)}"`}>${semPrecoTxt()}</button>` : `<button class="btn btn-gold block" id="addBtn">${ICON.bag} Adicionar ao carrinho</button>`}</div>
+      <a class="btn btn-line block" id="duvidaTam" href="${esc(waLink('Olá! Tenho uma dúvida de tamanho na peça ' + p.cod + ' (' + p.nome + ').'))}" target="_blank" rel="noopener">${ICON.chat} Tirar dúvida do tamanho no WhatsApp</a>
       <button class="btn btn-line block" id="favSheet">${ICON.heart} <span>${favs.includes(p.id) ? 'Remover dos favoritos' : 'Favoritar'}</span></button>
       <button class="btn btn-line block" id="shareSheet" type="button">Compartilhar esta peça</button>
-      <div class="fr"><span>${ICON.truck || ''} <b>Entrega</b> no Brasil todo pelos Correios</span><span>${ICON.chat || ''} Dúvida de tamanho? <a href="${waLink('Olá! Tenho uma dúvida de tamanho na peça ' + p.cod + ' (' + p.nome + ').')}" target="_blank" rel="noopener"><b>Chame no WhatsApp</b></a></span></div>
+      <div class="fr"><span>${ICON.truck || ''} <b>Entrega</b> no Brasil todo pelos Correios</span></div>
       <div class="acc">
         ${p.descricao ? `<details open><summary>Descrição</summary><p class="pdesc">${esc(p.descricao)}</p></details>` : ''}
         <details><summary>Tamanho e ajuste</summary>${guiaHTML()}<p>Em dúvida entre dois tamanhos? Mande sua altura e medidas no WhatsApp que a gente indica o melhor para você.</p></details>
@@ -872,6 +873,7 @@ function openSheet(id) {
     if (addToCart(p.id, sel) === false) return; closeSheet(); openCart();
   };
   bindSolicite(p, sheet);
+  $('#duvidaTam', sheet).onclick = () => track('duvida_tamanho', 'Contact', { ga: { item_id: p.cod } });
   $('#shareSheet', sheet).onclick = async () => {
     const url = location.origin + '/p/' + encodeURIComponent(p.id), data = { title: p.nome + ' — CLOUTS', text: 'Olha essa peça da CLOUTS:', url };
     try { if (navigator.share) { await navigator.share(data); return; } await navigator.clipboard.writeText(url); toast('Link copiado'); } catch (e) { if (e?.name !== 'AbortError') toast('Não foi possível compartilhar'); }
@@ -953,6 +955,7 @@ function entBoxHTML() {
 function atualizarEntrega() {
   const box = $('#entBox'); if (!box || checkout) return;
   box.innerHTML = entBoxHTML(); bindEntrega();
+  const g = $('#faltaGratis'); if (g) g.innerHTML = faltaTxt();
   const f = $('#fLbl'), t = $('#tLbl'), m = $('#cepMsg'); if (f) f.textContent = freteTxt(); if (t) t.textContent = brl(totalPedido()); if (m && ship) { m.classList.remove('bad'); m.textContent = shipMsg(); }
 }
 function bindEntrega() {
@@ -1007,11 +1010,12 @@ function updateBadges() {
   [['#cartCount', n], ['#bCartCount', n], ['#favCount', favs.length], ['#bellCount', avisosNovos().length]].forEach(([s, v]) => { const el = $(s); el.textContent = v; el.hidden = !v; });
 }
 
-let checkout = false, pixTela = null;
+let checkout = false, pixTela = null, telaCarrinho = '';
 function renderCart() {
   updateBadges();
   $('#cartQtyLbl').textContent = cart.length ? `(${cartQty()} ${cartQty() === 1 ? 'item' : 'itens'})` : '';
   const body = $('#cartBody'), foot = $('#cartFoot');
+  const tela = pixTela ? 'pix' : checkout ? 'dados' : 'itens'; if (tela !== telaCarrinho) { telaCarrinho = tela; $('#cartDrawer').scrollTop = 0; }   // mudou de etapa: começa do alto
   if (pixTela) return renderPix();
   if (!cart.length) {
     checkout = false;
@@ -1036,8 +1040,14 @@ function renderCart() {
     ${descLinhas()}
     <div class="tot"><span>Frete</span><span id="fLbl">${ship ? freteTxt() : '—'}</span></div>
     <div class="tot big"><span>Total</span><b id="tLbl">${brl(totalPedido())}</b></div>
-    <button class="btn btn-gold block" id="goCheckout">Finalizar pedido</button>`;
+    <p class="note falta" id="faltaGratis">${faltaTxt()}</p>
+    <button class="btn btn-gold block" id="goCheckout">Finalizar pedido</button>${auth()?.configured && !me() ? `<a class="btn btn-dark block" id="waDireto" href="${esc(waLink(msgCarrinho()))}" target="_blank" rel="noopener">${ICON.chat} Comprar pelo WhatsApp, sem cadastro</a>` : ''}`;
   bindCupom(); bindEntrega(); carregarCotas();
+  if ($('#waDireto')) $('#waDireto').onclick = e => {   // compra pela conversa, sem login: o link é montado na hora do toque (CEP e entrega podem ter mudado)
+    if (cart.some(i => { const p = byId(i.id); return !p.tam.includes(i.tam) || p.esgotado || i.q > estMax(p, i.tam); })) { e.preventDefault(); toast('Ajuste os itens indisponíveis do carrinho'); return; }
+    e.currentTarget.href = waLink(msgCarrinho());
+    track('generate_lead', 'Lead', { ga: { currency: 'BRL', value: totalPedido(), items: cart.map(i => trkItem(byId(i.id), i.q)) }, fb: { value: totalPedido(), currency: 'BRL', content_type: 'product', content_ids: cart.map(i => byId(i.id).cod) } });
+  };
   $('#cepIn').oninput = e => { e.target.value = maskCep(e.target.value); };
   $('#cepForm').onsubmit = async e => {
     e.preventDefault(); const m = $('#cepMsg'); m.textContent = 'Consultando…';
@@ -1052,6 +1062,21 @@ function renderCart() {
     if (!ship || freteValor() == null) { $('#cepMsg').textContent = 'Informe seu CEP para calcular o frete.'; $('#cepMsg').classList.add('bad'); $('#cepIn').focus(); return; }
     checkout = true; renderCart();
   };
+}
+/* Quanto falta para o frete grátis (só aparece enquanto o CEP não for de fora de Contagem, Betim e BH). */
+function faltaTxt() {
+  if (CONFIG.freteGratisAcima == null || ship?.local === false) return '';
+  const f = CONFIG.freteGratisAcima - cartTotal();
+  return f > 0.004 ? `Faltam <b>${brl(f)}</b> para o <b>frete grátis</b> em Contagem, Betim e BH.` : '<b>Frete grátis liberado</b> para Contagem, Betim e BH.';
+}
+/* Mensagem do botão "Comprar pelo WhatsApp, sem cadastro". */
+function msgCarrinho() {
+  const nl = String.fromCharCode(10), v = freteValor();
+  const l = ['Olá! Quero comprar pelo WhatsApp.', '', ...cart.map(i => { const p = byId(i.id); return `• ${p.nome}, cód. ${p.cod}, tam. ${i.tam}, ${i.q}x ${brl(p.preco)}`; }), '', `Subtotal: ${brl(cartTotal())}`];
+  if (bfObj()) l.push(`Black Friday (${BF.pct}% OFF): − ${brl(descontoBf())}`);
+  if (ship) l.push(`CEP: ${ship.cep}${ship.cidade ? ' (' + ship.cidade + ')' : ''}`);
+  l.push(v == null ? 'Frete: a combinar' : `Entrega (${ENT_NOME[entTipo()]}): ${v ? brl(v) : 'grátis'}`, `Total${v == null ? ' sem o frete' : ''}: ${brl(totalPedido())}`);
+  return l.join(nl);
 }
 function cupomBox() {
   if (!auth()?.configured) return '';
