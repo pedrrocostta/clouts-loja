@@ -17,11 +17,19 @@ async function aplicarPagamento(pg) {
     const conv = o.ref && o.ref !== o.uid ? fs.collection('referrals').doc(o.ref).collection('convidados').doc(o.uid) : null;
     const jaContou = conv ? await t.get(conv) : null;   // todas as leituras antes das escritas
     const novo = pg.status === 'approved' ? 'pago' : (['rejected', 'cancelled'].includes(pg.status) ? 'recusado' : o.status);
-    if (o.status === 'pago' || novo === o.status) return;
+    // Dinheiro devolvido no Mercado Pago (reembolso total ou contestação): o pedido deixa de contar como venda; a peça volta ao estoque se ainda não saiu.
+    if (o.status === 'pago' && ['refunded', 'charged_back'].includes(pg.status) && String(o.mpPagamento) === id) {
+      const volta = o.estoqueReservado === true && !['enviado', 'entregue'].includes(o.andamento) ? await planejarLiberacao(t, fs, o.estoqueItens) : null;
+      if (volta) aplicar(t, volta);
+      t.update(ref, { status: 'cancelado', reembolsadoEm: admin.firestore.FieldValue.serverTimestamp(), ...(volta ? { estoqueReservado: false, estoqueDevolvido: true } : {}) });
+      ficou = 'cancelado'; return;
+    }
+    if (o.status === 'pago' || novo === o.status || (o.status === 'cancelado' && novo === 'recusado')) return;
     const devolver = novo === 'recusado' && o.estoqueReservado === true ? await planejarLiberacao(t, fs, o.estoqueItens) : null;   // pedidos antigos que ainda tinham reserva
     const baixa = novo === 'pago' && o.estoqueReservado !== true ? await planejarReserva(t, fs, o.itens) : null;
     if (novo === 'pago' && cents(pg.transaction_amount) !== cents(o.total)) { t.update(ref, { status: 'divergente', mpPagamento: id }); ficou = 'divergente'; return; }
-    t.update(ref, { status: novo, mpPagamento: id, pagoEm: novo === 'pago' ? admin.firestore.FieldValue.serverTimestamp() : null });
+    t.update(ref, { status: novo, mpPagamento: id, pagoEm: novo === 'pago' ? admin.firestore.FieldValue.serverTimestamp() : null,
+      ...(novo === 'pago' && o.canceladoPor === 'cliente' ? { pedidoCancelamento: admin.firestore.FieldValue.serverTimestamp() } : {}) });   // pagou depois de cancelar: a loja precisa ver
     ficou = novo;
     if (devolver) { aplicar(t, devolver); t.update(ref, { estoqueReservado: false, estoqueDevolvido: true }); }
     if (baixa) {   // pagamento aprovado: agora sim a peça sai do estoque (se faltar alguma, o pedido fica marcado para você resolver)

@@ -451,18 +451,81 @@ function viewCupons() {
 function viewPerfil() {
   const u = me();
   if (!u) {
-    app.innerHTML = `<div class="page-h"><h1>Minha conta</h1></div><div class="empty">Entre para salvar favoritos e finalizar pedidos mais rápido.<br><br><button class="btn btn-dark" id="pLogin">Entrar</button></div>`;
+    app.innerHTML = `<div class="page-h"><h1>Minha conta</h1></div><div class="empty">Entre para salvar favoritos e finalizar pedidos mais rápido.<br><br><button class="btn btn-dark" id="pLogin">Entrar</button><br><br><a class="btn btn-line" href="#/pedidos">${ICON.bag} Meus pedidos</a></div>`;
     $('#pLogin').onclick = () => openLogin(); return;
   }
   app.innerHTML = `<div class="page-h"><h1>Minha conta</h1></div>
   <div class="acct">${u.foto ? `<img src="${esc(u.foto)}" alt="" referrerpolicy="no-referrer">` : `<span class="av">${esc((u.nome || u.email || '?')[0].toUpperCase())}</span>`}
     <div><b>${esc(u.nome || 'Cliente CLOUTS')}</b><br><span class="note">${esc(u.email)}</span></div></div>
-  <div class="acct-links"><a class="btn btn-line" href="#/cupons">${ICON.tag} Meus cupons (${cupons.filter(c => !c.usado).length})</a>
+  <div class="acct-links"><a class="btn btn-line" href="#/pedidos">${ICON.bag} Meus pedidos</a><a class="btn btn-line" href="#/cupons">${ICON.tag} Meus cupons (${cupons.filter(c => !c.usado).length})</a>
   <a class="btn btn-line" href="#/favoritos">${ICON.heart} Meus favoritos (${favs.length})</a>
   <a class="btn btn-line" href="${waLink('Olá! Preciso de ajuda com meu pedido.')}" target="_blank" rel="noopener">${ICON.chat} Falar no WhatsApp</a>
   <a class="btn btn-line" href="https://instagram.com/${CONFIG.instagram}" target="_blank" rel="noopener">Instagram @${CONFIG.instagram}</a>
   <button class="btn btn-dark" id="pOut">Sair da conta</button></div>`;
   $('#pOut').onclick = async () => { await auth().signOut(); limparDadosDaConta(); toast('Você saiu da conta. Carrinho e endereço foram apagados deste aparelho.'); };
+}
+
+/* ---------- Meus pedidos ---------- */
+const guardadosPed = () => store.get('clouts.convidado', []);   // pedidos feitos sem login neste aparelho
+let meusPed = null, meusPedBusca = null;   // meusPed = { dono, quando, lista } | { dono, erro }
+const donoPed = () => (me()?.uid || '') + '|' + guardadosPed().map(g => g.pedido).join(',');
+async function apiPedidos(corpo) {
+  const token = me() ? await window.CloutsAuth.token() : null;
+  const r = await fetch('/api/checkout', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: JSON.stringify(corpo), cache: 'no-store' });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.erro || 'Não foi possível falar com a loja agora. Tente de novo.');
+  return j;
+}
+async function buscarPedidos() {
+  const dono = donoPed(); if (meusPedBusca === dono) return; meusPedBusca = dono;
+  try { const j = await apiPedidos({ acao: 'meus', guardados: guardadosPed() }); meusPed = { dono, quando: Date.now(), lista: j.pedidos || [] }; }
+  catch (e) { meusPed = { dono, quando: Date.now(), erro: e.message }; }
+  meusPedBusca = null;
+  if (routeKey === 'pedidos') viewPedidos();
+}
+function situacaoPed(o) {
+  if (o.reembolsado) return ['Cancelado e reembolsado', 'ruim'];
+  if (o.status === 'cancelado') return ['Cancelado', 'ruim'];
+  if (o.status === 'recusado') return ['Pagamento não aprovado', 'ruim'];
+  if (o.status === 'aguardando') return [o.origem === 'whatsapp' ? 'Aguardando a loja confirmar' : 'Aguardando pagamento', 'espera'];
+  if (o.status === 'divergente') return ['Pagamento em conferência', 'espera'];
+  return { preparando: ['Pago · em separação', 'bom'], enviado: ['Saiu para entrega', 'bom'], entregue: ['Entregue', 'bom'] }[o.andamento] || ['Pagamento confirmado', 'bom'];
+}
+function pedidoHTML(o) {
+  const [txt, cls] = situacaoPed(o), cod = o.id.slice(0, 6).toUpperCase(), vivo = !['cancelado', 'recusado'].includes(o.status);
+  const cancela = !o.pediuCancelar && vivo && o.andamento !== 'entregue';
+  const wa = waLink(o.pediuCancelar && vivo ? `Olá! Pedi o cancelamento do pedido ${cod}.` : `Olá! Quero falar sobre o meu pedido ${cod}.`);
+  return `<article class="ped" data-ped="${esc(o.id)}">
+    <header><div><b>Pedido ${esc(cod)}</b><small>${o.criado ? new Date(o.criado).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''}</small></div><span class="ped-st ${cls}">${txt}</span></header>
+    <ul>${o.itens.map(i => `<li><span>${i.q}× ${esc(i.nome)}<small>Cód. ${esc(i.cod)} · Tam. ${esc(i.tam)}</small></span><b>${brl(i.preco * i.q)}</b></li>`).join('')}</ul>
+    <div class="ped-tot"><span>${o.desconto ? `Desconto − ${brl(o.desconto)} · ` : ''}Frete ${o.frete ? brl(o.frete) : 'grátis'}${o.entrega ? ' · ' + esc(o.entrega) : ''}</span><b>${brl(o.total)}</b></div>
+    ${o.pediuCancelar && vivo ? '<p class="ped-av"><b>Cancelamento solicitado.</b> A loja vai falar com você no WhatsApp para confirmar e devolver o valor.</p>' : ''}
+    <div class="ped-bt">${cancela ? `<button type="button" class="btn btn-line sm" data-cancelar="${esc(o.id)}">${o.status === 'aguardando' ? 'Cancelar pedido' : 'Pedir cancelamento'}</button>` : ''}
+      ${o.andamento === 'entregue' ? '<a class="btn btn-line sm" href="/trocas.html" target="_blank" rel="noopener">Troca ou devolução</a>' : ''}
+      <a class="btn btn-dark sm" href="${esc(wa)}" target="_blank" rel="noopener">${ICON.chat} ${o.pediuCancelar && vivo ? 'Avisar no WhatsApp' : 'Falar no WhatsApp'}</a></div></article>`;
+}
+function viewPedidos() {
+  const u = me(), tem = !!u || guardadosPed().length > 0, atual = meusPed && meusPed.dono === donoPed() ? meusPed : null;
+  if (tem && (!atual || Date.now() - atual.quando > 20000)) buscarPedidos();
+  const entrar = !u && auth()?.configured ? '<p class="note ped-login">Comprou com a conta Google? <button type="button" id="pedLogin">Entre para ver seus pedidos</button></p>' : '';
+  const corpo = !tem ? `<div class="empty">Nenhum pedido neste aparelho.</div>`
+    : !atual ? '<div class="empty">Carregando seus pedidos…</div>'
+      : atual.erro ? `<div class="empty">${esc(atual.erro)}<br><br><button type="button" class="btn btn-dark" id="pedDeNovo">Tentar de novo</button></div>`
+        : atual.lista.length ? `<div class="peds">${atual.lista.map(pedidoHTML).join('')}</div>` : '<div class="empty">Você ainda não tem pedidos.</div>';
+  app.innerHTML = `<div class="page-h"><h1>Meus pedidos</h1><p>${u ? 'Acompanhe suas compras.' : 'Pedidos feitos neste aparelho.'}</p></div>${entrar}${corpo}`;
+  if ($('#pedLogin')) $('#pedLogin').onclick = () => openLogin('Entre com o Google para ver os pedidos da sua conta.');
+  if ($('#pedDeNovo')) $('#pedDeNovo').onclick = () => { meusPed = null; viewPedidos(); };
+  $$('[data-cancelar]').forEach(b => b.onclick = async () => {
+    const rotulo = b.textContent;
+    if (!b.dataset.armado) { b.dataset.armado = '1'; b.textContent = 'Toque de novo para confirmar'; setTimeout(() => { if (b.isConnected && !b.disabled) { delete b.dataset.armado; b.textContent = rotulo; } }, 5000); return; }
+    const id = b.dataset.cancelar; b.disabled = true; b.textContent = 'Enviando…';
+    try {
+      const j = await apiPedidos({ acao: 'cancelar', pedido: id, chave: guardadosPed().find(g => g.pedido === id)?.chave });
+      if (meusPed?.lista) meusPed.lista = meusPed.lista.map(o => o.id === id ? j.pedido : o);
+      if (pixTela?.pedido === id) { pararPix(); pixTela = null; renderCart(); }
+      toast(j.resultado === 'cancelado' ? 'Pedido cancelado' : 'Cancelamento solicitado'); if (routeKey === 'pedidos') viewPedidos();
+    } catch (e) { toast(e.message); b.disabled = false; delete b.dataset.armado; b.textContent = rotulo; }
+  });
 }
 
 /* ---------- Router ---------- */
@@ -478,13 +541,14 @@ function renderView() {
   else if (r === 'entrega') viewEntrega();
   else if (r === 'perfil') viewPerfil();
   else if (r === 'cupons') viewCupons();
+  else if (r === 'pedidos') viewPedidos();
   else { document.body.classList.add('is-home'); viewHome(); }
 }
 function route() {
   const [path, qs] = (location.hash.slice(1) || '/').split('?');
   clearInterval(heroTimer); clearInterval(heroTimer2); closeAll();
   const r = path.split('/').filter(Boolean)[0] || 'home';
-  cur = { r: ['feminino', 'masculino', 'mais-vendidos', 'promocoes', 'busca', 'favoritos', 'entrega', 'perfil', 'cupons'].includes(r) ? r : 'home', q: new URLSearchParams(qs || '') };
+  cur = { r: ['feminino', 'masculino', 'mais-vendidos', 'promocoes', 'busca', 'favoritos', 'entrega', 'perfil', 'cupons', 'pedidos'].includes(r) ? r : 'home', q: new URLSearchParams(qs || '') };
   routeKey = cur.r;
   renderView();
   $$('[data-isl]').forEach(a => a.classList.toggle('on', a.dataset.isl === routeKey));
@@ -643,7 +707,7 @@ async function voltaDoLogin() {
 let lastUid = null;
 function limparDadosDaConta() {
   cart = []; ship = null; cupomAtivo = null;
-  ['clouts.cart', 'clouts.ship', 'clouts.cliente', 'clouts.cupom'].forEach(k => { try { localStorage.removeItem(k); } catch {} });
+  ['clouts.cart', 'clouts.ship', 'clouts.cliente', 'clouts.cupom', 'clouts.convidado'].forEach(k => { try { localStorage.removeItem(k); } catch {} });
   renderCart(); updateBadges();
 }
 function rebuildCupons() {
@@ -665,6 +729,7 @@ function onUser(u) {
   updateBadges();
   if (routeKey === 'perfil') viewPerfil();
   if (routeKey === 'favoritos') viewFavs();
+  if (routeKey === 'pedidos') viewPedidos();
   if (u && $('#sheet').querySelector('.login')) closeSheet();
   stopCupons?.(); stopCupons = null; stopConv?.(); stopConv = null; stopPed?.(); stopPed = null; cupons = []; cuponsRaw = []; pedidosMeus = null; primeira = null; cuponsLoaded = false; refN = 0; meuCod = null; onCompra(); renderPcBar();
   if (u && window.CloutsDB) CloutsDB.pedidos(u.uid, l => { pedidosMeus = l; calcPrimeira(); onCompra(); }, () => {}).then(f => { stopPed = f; });
@@ -1211,7 +1276,7 @@ async function payMp(metodo) {
     });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !(j.url || j.pix)) throw new Error(j.erro || 'Não foi possível abrir o pagamento. Tente de novo ou finalize pelo WhatsApp.');
-    if (j.chave) store.set('clouts.convidado', [{ pedido: j.pedido, chave: j.chave }, ...store.get('clouts.convidado', [])].slice(0, 10));   // pedidos feitos sem login neste aparelho
+    if (j.chave) store.set('clouts.convidado', [{ pedido: j.pedido, chave: j.chave }, ...store.get('clouts.convidado', [])].slice(0, 20));   // pedidos feitos sem login neste aparelho
     if (j.pix) { pagando = false; abrirPix(j); return; }
     location.href = j.url;
   } catch (e) { toast(e.message || 'Não foi possível abrir o pagamento.'); pagando = false; btn.disabled = false; if (outro) outro.disabled = false; btn.innerHTML = txt; }
@@ -1250,7 +1315,8 @@ function renderPix() {
   $('#cartQtyLbl').textContent = '';
   if (p.estado === 'pago') {
     body.innerHTML = `<div class="pix-ok"><div class="pix-check">✓</div><h2>Pagamento recebido!</h2><p class="note">Obrigado pela compra, ${brl(p.total)} confirmados. Vamos preparar seu pedido e falar com você no WhatsApp para combinar a entrega.</p></div>`;
-    foot.innerHTML = `<a class="btn btn-gold block" href="${waLink('Olá! Acabei de pagar meu pedido pelo Pix.')}" target="_blank" rel="noopener">${ICON.chat} Falar no WhatsApp</a><button class="btn block link" id="pixFim">Continuar comprando</button>`;
+    foot.innerHTML = `<a class="btn btn-gold block" href="${waLink('Olá! Acabei de pagar meu pedido pelo Pix.')}" target="_blank" rel="noopener">${ICON.chat} Falar no WhatsApp</a><button class="btn btn-line block" id="pixPedidos" type="button">Ver meus pedidos</button><button class="btn block link" id="pixFim">Continuar comprando</button>`;
+    $('#pixPedidos').onclick = () => { pixTela = null; meusPed = null; closeAll(); renderCart(); if (location.hash === '#/pedidos') viewPedidos(); else location.hash = '#/pedidos'; };
     $('#pixFim').onclick = () => { pixTela = null; closeAll(); renderCart(); };
     return;
   }
@@ -1285,7 +1351,7 @@ function voltaDoPagamento() {
   const msg = s === 'ok' ? ['Pagamento recebido!', 'Obrigado pela compra. Vamos preparar seu pedido e falar com você no WhatsApp para combinar a entrega.']
     : s === 'pendente' ? ['Pagamento em análise', 'Assim que o Pix ou o cartão for confirmado, seu pedido segue. Se tiver dúvidas, chame no WhatsApp.']
     : ['Pagamento não concluído', 'Nada foi cobrado. Seu carrinho continua salvo; tente de novo ou finalize pelo WhatsApp.'];
-  showSheet(`<div class="avisos"><h2>${msg[0]}</h2><p class="note" style="margin:10px 0 16px">${msg[1]}</p><a class="btn btn-gold block" href="${waLink('Olá! Tenho uma dúvida sobre meu pedido.')}" target="_blank" rel="noopener">Falar no WhatsApp</a></div>`);
+  showSheet(`<div class="avisos"><h2>${msg[0]}</h2><p class="note" style="margin:10px 0 16px">${msg[1]}</p><a class="btn btn-gold block" href="${waLink('Olá! Tenho uma dúvida sobre meu pedido.')}" target="_blank" rel="noopener">Falar no WhatsApp</a><a class="btn btn-line block" href="#/pedidos" style="margin-top:8px">Ver meus pedidos</a></div>`);
 }
 function sendOrder() {
   if (ship.local === false || freteValor() == null) { toast('Para essa entrega, pague online.'); return; }

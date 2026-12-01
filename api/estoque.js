@@ -63,7 +63,7 @@ module.exports = async (req, res) => {
       const r = await mp(`/v1/payments/search?external_reference=${id}&sort=date_created&criteria=desc&limit=10`);
       const lista = Array.isArray(r.results) ? r.results : [];
       if (!lista.length) return res.status(200).json({ ok: true, status: s.data().status, pagamentos: 0 });
-      const pg = lista.find(x => x.status === 'approved') || lista[0];   // aprovado tem prioridade; senão o mais recente
+      const pg = lista.find(x => x.status === 'approved') || lista.find(x => ['refunded', 'charged_back'].includes(x.status)) || lista[0];   // aprovado tem prioridade; depois reembolsado; senão o mais recente
       const status = await aplicarPagamento(pg);
       return res.status(200).json({ ok: true, status, mp: pg.status, pagamentos: lista.length });
     }

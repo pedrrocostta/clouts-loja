@@ -3,11 +3,13 @@
  *   • senão         → devolve o link do Mercado Pago (cartão).
  * GET /api/checkout?pedido=ID — o cliente (dono do pedido) consulta se o Pix já foi pago; o servidor confere direto no Mercado Pago.
  * Compra sem login (convidado): pede nome, WhatsApp, e-mail e endereço; vale só a Black Friday (cupons exigem a conta Google).
- * O pedido fica com uid "convidado:TELEFONE" e uma chave secreta, devolvida ao aparelho que comprou (guardamos só o resumo dela). */
+ * O pedido fica com uid "convidado:TELEFONE" e uma chave secreta, devolvida ao aparelho que comprou (guardamos só o resumo dela).
+ * "Meus pedidos": POST { acao: 'meus', guardados } lista e POST { acao: 'cancelar', pedido, chave } cancela (api/_meus.js). */
 const crypto = require('crypto');
 const { admin, db, configurado, usuario, calcular, mp, erro, responder } = require('./_lib');
 const { planejarReserva } = require('./_estoque');
 const { aplicarPagamento } = require('./_pagamento');
+const { listar, cancelar } = require('./_meus');
 const PIX_MIN = 30;   // minutos de validade do QR Code
 
 const resumo = v => crypto.createHash('sha256').update(String(v)).digest('hex');
@@ -38,6 +40,8 @@ module.exports = async (req, res) => {
     const logado = await usuario(req);
     if (!logado && req.headers.authorization) throw erro(401, 'Seu login expirou. Entre de novo na sua conta Google.');
     const b = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+    if (b.acao === 'meus') return res.status(200).json({ pedidos: await listar(db(), logado, b.guardados, chaveOk) });
+    if (b.acao === 'cancelar') return res.status(200).json(await cancelar(db(), logado, b, chaveOk));
     const c = b.cliente || {};
     const cliente = { nome: txt(c.nome, 100), tel: txt(c.tel, 20), rua: txt(c.rua, 120), num: txt(c.num, 12), bairro: txt(c.bairro, 80), comp: txt(c.comp, 60), cep: txt(c.cep, 9) };
     if (!cliente.nome || !cliente.tel || !cliente.rua || !cliente.num || !cliente.bairro) throw erro(400, 'Preencha nome, WhatsApp e endereço.');

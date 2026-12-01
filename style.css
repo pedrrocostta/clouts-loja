@@ -644,3 +644,14 @@ html,body{overflow-x:clip}
 .selos{list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:12.5px;color:var(--ink2)}
 .selos li::before{content:"✓";color:var(--gold-d);font-weight:800;margin-right:7px}
 .drawer-foot .selos{margin-top:12px;justify-content:center}
+
+/* Meus pedidos */
+.peds{display:grid;gap:14px;margin:16px auto 24px;max-width:640px}
+.ped{background:#fff;border:1px solid var(--line);border-radius:16px;padding:14px;display:grid;gap:10px;min-width:0}
+.ped header{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap}.ped header small{display:block;font-size:12px;color:var(--ink2)}
+.ped-st{font-size:12px;font-weight:700;border-radius:99px;padding:5px 12px;background:var(--cream);color:var(--gold-d)}.ped-st.bom{background:#e5f3ea;color:#1f6b41}.ped-st.ruim{background:#f8e6e4;color:#9d3026}
+.ped ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}.ped li{display:flex;justify-content:space-between;gap:12px;font-size:13.5px}.ped li small{display:block;color:var(--ink2);font-size:12px}.ped li b{white-space:nowrap}
+.ped-tot{display:flex;justify-content:space-between;align-items:baseline;gap:12px;border-top:1px dashed var(--line);padding-top:10px;font-size:12px;color:var(--ink2)}.ped-tot b{font-size:18px;color:var(--ink);white-space:nowrap}
+.ped-av{margin:0;font-size:13px;background:var(--cream);border-radius:10px;padding:10px 12px}
+.ped-bt{display:flex;flex-wrap:wrap;gap:8px}.ped-bt .btn{flex:1 1 150px;height:42px;padding:0 14px;font-size:11.5px;letter-spacing:.04em}
+.ped-login{text-align:center;margin:12px 0 0}.ped-login button{font-weight:700;color:var(--gold-d);text-decoration:underline;font-size:inherit}
