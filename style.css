@@ -639,3 +639,8 @@ html,body{overflow-x:clip}
 .oferta li{background:var(--cream);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
 .oferta .of-fim{margin:0;font-size:13px;color:var(--ink2)}
 .login.oferta{padding:22px 20px calc(18px + env(safe-area-inset-bottom));gap:10px}.oferta .login-logo{width:auto;height:52px}.oferta h2{font-size:24px;line-height:1.15;margin:0}.oferta li{padding:8px 12px;line-height:1.35}
+
+/* Selos de confiança */
+.selos{list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:12.5px;color:var(--ink2)}
+.selos li::before{content:"✓";color:var(--gold-d);font-weight:800;margin-right:7px}
+.drawer-foot .selos{margin-top:12px;justify-content:center}

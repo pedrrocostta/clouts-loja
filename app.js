@@ -857,7 +857,7 @@ function openSheet(id) {
       <a class="btn btn-line block" id="duvidaTam" href="${esc(waLink('Olá! Tenho uma dúvida de tamanho na peça ' + p.cod + ' (' + p.nome + ').'))}" target="_blank" rel="noopener">${ICON.chat} Tirar dúvida do tamanho no WhatsApp</a>
       <button class="btn btn-line block" id="favSheet">${ICON.heart} <span>${favs.includes(p.id) ? 'Remover dos favoritos' : 'Favoritar'}</span></button>
       <button class="btn btn-line block" id="shareSheet" type="button">Compartilhar esta peça</button>
-      <div class="fr"><span>${ICON.truck || ''} <b>Entrega</b> no Brasil todo pelos Correios</span></div>
+      <div class="fr"><span>${ICON.truck || ''} <b>Entrega</b> no Brasil todo pelos Correios</span>${selosHTML()}</div>
       <div class="acc">
         ${p.descricao ? `<details open><summary>Descrição</summary><p class="pdesc">${esc(p.descricao)}</p></details>` : ''}
         <details><summary>Tamanho e ajuste</summary>${guiaHTML()}<p>Em dúvida entre dois tamanhos? Mande sua altura e medidas no WhatsApp que a gente indica o melhor para você.</p></details>
@@ -1060,7 +1060,7 @@ function renderCart() {
     <div class="tot"><span>Frete</span><span id="fLbl">${ship ? freteTxt() : '—'}</span></div>
     <div class="tot big"><span>Total</span><b id="tLbl">${brl(totalPedido())}</b></div>
     <p class="note falta" id="faltaGratis">${faltaTxt()}</p>
-    <button class="btn btn-gold block" id="goCheckout">Finalizar pedido</button>${auth()?.configured && !me() ? `<a class="btn btn-dark block" id="waDireto" href="${esc(waLink(msgCarrinho()))}" target="_blank" rel="noopener">${ICON.chat} Comprar pelo WhatsApp, sem cadastro</a>` : ''}`;
+    <button class="btn btn-gold block" id="goCheckout">Finalizar pedido</button>${auth()?.configured && !me() ? `<a class="btn btn-dark block" id="waDireto" href="${esc(waLink(msgCarrinho()))}" target="_blank" rel="noopener">${ICON.chat} Comprar pelo WhatsApp, sem cadastro</a>` : ''}${selosHTML()}`;
   bindCupom(); bindEntrega(); carregarCotas();
   if ($('#waDireto')) $('#waDireto').onclick = e => {   // compra pela conversa, sem login: o link é montado na hora do toque (CEP e entrega podem ter mudado)
     if (cart.some(i => { const p = byId(i.id); return !p.tam.includes(i.tam) || p.esgotado || i.q > estMax(p, i.tam); })) { e.preventDefault(); toast('Ajuste os itens indisponíveis do carrinho'); return; }
@@ -1088,6 +1088,8 @@ function faltaTxt() {
   const f = CONFIG.freteGratisAcima - cartTotal();
   return f > 0.004 ? `Faltam <b>${brl(f)}</b> para o <b>frete grátis</b> em Contagem, Betim e BH.` : '<b>Frete grátis liberado</b> para Contagem, Betim e BH.';
 }
+/* Selos de confiança (peça e carrinho). Os de pagamento só aparecem com o pagamento online ligado. */
+const selosHTML = () => `<ul class="selos"><li><a href="/trocas.html" target="_blank" rel="noopener">Troca ou devolução em até 7 dias</a></li>${pagBotao() ? '<li>Pix e cartão pelo Mercado Pago</li><li>Compra sem cadastro</li>' : ''}</ul>`;
 /* Mensagem do botão "Comprar pelo WhatsApp, sem cadastro". */
 function msgCarrinho() {
   const nl = String.fromCharCode(10), v = freteValor();
@@ -1160,7 +1162,7 @@ function renderCheckout() {
     <button class="btn btn-dark block" id="payMp">${ICON.card} Pagar com cartão</button>
     ${ship.local !== false ? `<button class="btn btn-line block" id="sendWa">${ICON.chat} Prefiro finalizar pelo WhatsApp</button>` : ''}`
       : (ship.local !== false ? `<button class="btn btn-gold block" id="sendWa">${ICON.chat} Enviar pedido no WhatsApp</button>` : '<p class="note bad">Para entregas fora de Contagem, Betim e Belo Horizonte, o pagamento precisa ser online.</p>')}
-    <button class="btn block link" id="backCart">← Voltar ao carrinho</button>`;
+    <button class="btn block link" id="backCart">← Voltar ao carrinho</button>${selosHTML()}`;
   const f = $('#ckForm');
   f.elements.cep.oninput = e => { e.target.value = maskCep(e.target.value); };
   f.elements.cep.onchange = async e => {
