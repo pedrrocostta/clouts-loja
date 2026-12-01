@@ -89,6 +89,7 @@ module.exports = async (req, res) => {
       // Destinatário confiável: o e-mail da conta Google (token) do dono do pedido, nunca o texto gravado no pedido (que o cliente poderia ter digitado).
       let para = null;
       if (b.acao === 'pedido') para = u.email || null;
+      else if (o.convidado) para = o.email || null;   // compra sem login: o e-mail do pedido (gravado pelo servidor)
       else { try { para = (await admin.auth().getUser(o.uid)).email || null; } catch { para = null; } }
       if (!para) return res.status(200).json({ ok: true });
       const marca = `emails.${evento}`;

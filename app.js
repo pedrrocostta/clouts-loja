@@ -567,11 +567,13 @@ function abrirNoNavegador() {
   const s = showSheet(`<div class="login">
     <img src="img/logo.png" alt="" class="login-logo">
     <h2>Abra no ${android ? 'Chrome' : 'Safari'} para continuar</h2>
-    <p class="note">O Google não permite entrar por dentro deste aplicativo. No navegador você entra, usa seus cupons e finaliza a compra${cart.length ? ', com o carrinho junto' : ''}.</p>
+    <p class="note">O Google não permite entrar por dentro deste aplicativo. No navegador você entra e usa seus cupons${cart.length ? ', com o carrinho junto' : ''}.</p>
+    ${pagBotao() ? '<p class="note"><b>Você também pode comprar aqui mesmo, sem login</b>, pagando com Pix ou cartão.</p><button class="btn btn-dark block" id="foraSemLogin" type="button">Continuar sem login</button>' : ''}
     <a class="btn btn-gold block" href="${esc(abrir)}">Abrir no navegador</a>
     <button class="btn btn-line block" id="foraCopiar" type="button">Copiar o link</button>
     <p class="note">Se o botão não abrir, toque nos três pontinhos no alto da tela e em <b>Abrir no navegador</b>.</p>
     <a class="btn btn-dark block" href="${esc(waLink('Olá! Quero comprar pelo WhatsApp.' + (pedido ? String.fromCharCode(10) + pedido : '')))}" target="_blank" rel="noopener">${ICON.chat} Comprar pelo WhatsApp</a></div>`, 'one narrow');
+  if ($('#foraSemLogin', s)) $('#foraSemLogin', s).onclick = () => closeSheet();
   $('#foraCopiar', s).onclick = async () => { try { await navigator.clipboard.writeText(url); toast('Link copiado'); } catch { prompt('Copie o link:', url); } };
 }
 /* Carrinho que veio no link (?carrinho=ID~TAM~QTD,...): entra quando o catálogo estiver carregado. */
@@ -1075,7 +1077,7 @@ function renderCart() {
   };
   $('#goCheckout').onclick = () => {
     if (cart.some(i => { const p = byId(i.id); return !p.tam.includes(i.tam) || p.esgotado || i.q > estMax(p, i.tam); })) { toast('Ajuste os itens indisponíveis do carrinho'); return; }
-    if (auth()?.configured && !me()) { openLogin('Entre com sua conta Google para finalizar o pedido.'); return; }
+    if (auth()?.configured && !me() && !pagBotao()) { openLogin('Entre com sua conta Google para finalizar o pedido.'); return; }   // com pagamento online dá para comprar sem login
     if (!ship || freteValor() == null) { $('#cepMsg').textContent = 'Informe seu CEP para calcular o frete.'; $('#cepMsg').classList.add('bad'); $('#cepIn').focus(); return; }
     checkout = true; renderCart();
   };
@@ -1137,7 +1139,10 @@ $('#cartBody').addEventListener('click', e => {
 
 function renderCheckout() {
   const saved = store.get('clouts.cliente', {}), u = me();
+  const semLogin = !u && !!auth()?.configured && pagBotao();
   $('#cartBody').innerHTML = `<form class="form" id="ckForm" novalidate>
+    ${semLogin && ligado('cupomPrimeira') ? `<div class="cupom"><button type="button" id="ckLogin">Entrar com o Google e ganhar ${primPct()}% OFF na primeira compra</button></div><p class="note">Ou preencha abaixo e compre sem login.</p>` : ''}
+    ${semLogin ? `<label>E-mail<input name="email" type="email" inputmode="email" autocomplete="email" placeholder="Para receber a confirmação" required value="${esc(saved.email || '')}"></label>` : ''}
     <label>Nome completo<input name="nome" autocomplete="name" required value="${esc(saved.nome || u?.nome || '')}"></label>
     <label>WhatsApp<input name="tel" type="tel" inputmode="tel" autocomplete="tel" placeholder="(31) 90000-0000" required value="${esc(saved.tel || '')}"></label>
     <div class="two"><label>CEP<input name="cep" inputmode="numeric" maxlength="9" required value="${esc(ship.cep)}"></label><label>Cidade<input name="cidade" readonly value="${esc(ship.cidade)}${ship.local === false ? '/' + esc(ship.uf) : ''}"></label></div>
@@ -1167,9 +1172,16 @@ function renderCheckout() {
     checkout = false; renderCart(); toast('CEP alterado. Confira a forma de entrega e o frete.');
   };
   $('#backCart').onclick = () => { checkout = false; renderCart(); };
+  if ($('#ckLogin')) $('#ckLogin').onclick = () => { guardarCliente(); openLogin('', true); };
   if ($('#sendWa')) $('#sendWa').onclick = sendOrder;
   if ($('#payMp')) $('#payMp').onclick = () => payMp('cartao');
   if ($('#payPix')) $('#payPix').onclick = () => payMp('pix');
+}
+/* Guarda o que já foi digitado (usado ao pagar e ao sair da tela para entrar com o Google). */
+function guardarCliente() {
+  const f = $('#ckForm'); if (!f) return;
+  const d = Object.fromEntries(new FormData(f)), antes = store.get('clouts.cliente', {});
+  store.set('clouts.cliente', { nome: d.nome, tel: d.tel, rua: d.rua, num: d.num, bairro: d.bairro, comp: d.comp, email: d.email ?? antes.email });
 }
 /* Pagamento online: o servidor (api/checkout.js) recalcula preço, frete e cupom e devolve o link do Mercado Pago. */
 let pagando = false;
@@ -1177,19 +1189,27 @@ async function payMp(metodo) {
   const f = $('#ckForm'), d = Object.fromEntries(new FormData(f)); let ok = true;
   ['nome', 'tel', 'cep', 'rua', 'num', 'bairro'].forEach(k => { const el = f.elements[k]; const bad = !String(d[k] || '').trim(); el.classList.toggle('err', bad); if (bad) ok = false; });
   if (!ok) { toast('Preencha os campos obrigatórios'); return; }
+  const logado = !!me();
+  if (!logado) {
+    const em = f.elements.email, ruimEm = !/^[^\s@<>,;]+@[^\s@<>,;]+\.[a-z]{2,}$/i.test(String(d.email || '').trim()), ruimTel = String(d.tel).replace(/\D/g, '').length < 10;
+    em?.classList.toggle('err', ruimEm); f.elements.tel.classList.toggle('err', ruimTel);
+    if (ruimEm || ruimTel) { toast(ruimEm ? 'Confira o seu e-mail' : 'Informe o WhatsApp com DDD'); (ruimEm ? em : f.elements.tel)?.focus(); return; }
+  }
   if (pagando) return;
   const btn = $(metodo === 'pix' ? '#payPix' : '#payMp'), outro = $(metodo === 'pix' ? '#payMp' : '#payPix'), txt = btn.innerHTML; pagando = true; btn.disabled = true; if (outro) outro.disabled = true; btn.textContent = metodo === 'pix' ? 'Gerando o Pix…' : 'Abrindo o pagamento…';
   try {
-    const token = await window.CloutsAuth.token(); if (!token) throw new Error('Entre com sua conta Google para pagar.');
-    store.set('clouts.cliente', { nome: d.nome, tel: d.tel, rua: d.rua, num: d.num, bairro: d.bairro, comp: d.comp });
+    const token = logado ? await window.CloutsAuth.token() : null; if (logado && !token) throw new Error('Entre de novo na sua conta Google para pagar.');
+    guardarCliente();
     let ref = null; try { ref = localStorage.getItem('clouts.ref'); } catch {}
     const r = await fetch('/api/checkout', {
-      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
-      body: JSON.stringify({ metodo, entrega: entTipo(), freteVisto: freteValor(), itens: cart.map(i => ({ id: i.id, tam: i.tam, q: i.q })), cupom: cupomObj()?.codigo || null, bf: !!bfObj(), ref,
-        cliente: { nome: d.nome, tel: d.tel, rua: d.rua, num: d.num, bairro: d.bairro, comp: d.comp, cep: d.cep } })
+      method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
+      body: JSON.stringify({ metodo, entrega: entTipo(), freteVisto: freteValor(), itens: cart.map(i => ({ id: i.id, tam: i.tam, q: i.q })), cupom: logado ? cupomObj()?.codigo || null : null, bf: !!bfObj(), ref,
+        anterior: logado ? undefined : store.get('clouts.convidado', [])[0],
+        cliente: { nome: d.nome, tel: d.tel, rua: d.rua, num: d.num, bairro: d.bairro, comp: d.comp, cep: d.cep, email: logado ? undefined : d.email.trim() } })
     });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !(j.url || j.pix)) throw new Error(j.erro || 'Não foi possível abrir o pagamento. Tente de novo ou finalize pelo WhatsApp.');
+    if (j.chave) store.set('clouts.convidado', [{ pedido: j.pedido, chave: j.chave }, ...store.get('clouts.convidado', [])].slice(0, 10));   // pedidos feitos sem login neste aparelho
     if (j.pix) { pagando = false; abrirPix(j); return; }
     location.href = j.url;
   } catch (e) { toast(e.message || 'Não foi possível abrir o pagamento.'); pagando = false; btn.disabled = false; if (outro) outro.disabled = false; btn.innerHTML = txt; }
@@ -1200,7 +1220,7 @@ let pixTimer = null;
 function pararPix() { clearInterval(pixTimer); pixTimer = null; }
 function abrirPix(j) {
   pararPix();
-  pixTela = { pedido: j.pedido, total: j.total, codigo: j.pix.codigo, qr: j.pix.qr, fim: Date.now() + j.pix.minutos * 60000, estado: 'espera' };
+  pixTela = { pedido: j.pedido, chave: j.chave || null, total: j.total, codigo: j.pix.codigo, qr: j.pix.qr, fim: Date.now() + j.pix.minutos * 60000, estado: 'espera' };
   renderCart();
   let n = 0;
   pixTimer = setInterval(async () => {
@@ -1210,8 +1230,8 @@ function abrirPix(j) {
     if (falta <= -20000 && pixTela.estado === 'espera') { pixTela.estado = 'expirou'; pararPix(); renderCart(); return; }
     if (++n % 4 !== 0) return;   // confere o pagamento a cada ~4 s
     try {
-      const token = await window.CloutsAuth.token(); if (!token || !pixTela) return;
-      const r = await fetch('/api/checkout?pedido=' + encodeURIComponent(pixTela.pedido), { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' });
+      const chave = pixTela.chave, token = chave ? null : await window.CloutsAuth.token(); if (!pixTela || (!token && !chave)) return;
+      const r = await fetch('/api/checkout?pedido=' + encodeURIComponent(pixTela.pedido), { headers: token ? { Authorization: 'Bearer ' + token } : { 'x-pedido-chave': chave }, cache: 'no-store' });
       const s = await r.json().catch(() => ({}));
       if (s.status === 'pago' || s.status === 'divergente') pixPago();
       else if (s.status === 'recusado' || s.status === 'cancelado') { pixTela.estado = 'expirou'; pararPix(); renderCart(); }

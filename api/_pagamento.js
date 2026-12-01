@@ -36,7 +36,7 @@ async function aplicarPagamento(pg) {
       t.set(fs.collection('referrals').doc(o.ref), { n: admin.firestore.FieldValue.increment(1) }, { merge: true });
     }
   });
-  if (virouPago && virouPago.cupom) {   // mesmo cupom em outro pedido já pago pelo mesmo cliente? (duas guias abertas pagas ao mesmo tempo) → marca para o administrador ver
+  if (virouPago && virouPago.cupom && virouPago.cupom !== 'BLACKFRIDAY') {   // mesmo cupom em outro pedido já pago pelo mesmo cliente? (duas guias abertas pagas ao mesmo tempo) → marca para o administrador ver
     try {
       const outros = await fs.collection('pedidos').where('uid', '==', virouPago.uid).where('cupom', '==', virouPago.cupom).where('status', '==', 'pago').get();
       if (outros.docs.some(d => d.id !== pedidoId)) await ref.update({ cupomRepetido: true });
